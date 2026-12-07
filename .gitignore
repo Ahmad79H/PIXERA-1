@@ -1,0 +1,28 @@
+# Flutter / Dart
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+build/
+.packages
+*.iml
+.idea/
+.vscode/
+
+# Android build artifacts
+android/.gradle/
+android/local.properties
+android/app/build/
+android/build/
+*.jks
+*.keystore
+android/key.properties
+
+# Never commit signing secrets
+.env
+*.env
+
+# macOS
+.DS_Store
+
+# Local build artifacts
+Pixora-*-release.apk

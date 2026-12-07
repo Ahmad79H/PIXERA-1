@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pixora</string>
+    <string name="sync_notification_channel_name">Focus Room Sync</string>
+    <string name="sync_notification_channel_desc">Background Focus Room sync status</string>
+    <string name="sync_notification_title">Pixora · Focus Room sync active</string>
+    <string name="sync_notification_text">Encrypted 6s live sync while unlocked · battery-safe sleep when locked</string>
+</resources>

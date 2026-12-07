@@ -1,0 +1,133 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+import '../core/models/telemetry.dart';
+
+/// Dart wrapper around the native Kotlin Focus Room sync engine.
+///
+/// The engine (FocusSyncService) is deliberately native: a Flutter isolate can
+/// be killed with the app, a foreground service cannot. Channels:
+///   * MethodChannel com.pixora/sync        → start / stop / setSyncEnabled / status / settings
+///   * EventChannel  com.pixora/sync/status → live service snapshot stream
+class SyncService {
+  SyncService({MethodChannel? methodChannel, EventChannel? eventChannel})
+      : _method = methodChannel ?? const MethodChannel(methodChannelName),
+        _events = eventChannel ?? const EventChannel(eventChannelName);
+
+  static const String methodChannelName = 'com.pixora/sync';
+  static const String eventChannelName = 'com.pixora/sync/status';
+
+  final MethodChannel _method;
+  final EventChannel _events;
+
+  Stream<SyncStatus>? _statusStream;
+
+  /// Only Android hosts the native engine. Web previews report a stub status.
+  bool get isPlatformSupported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Starts the service. [consent] must be true (the gate guarantees it).
+  Future<bool> start({
+    required String roomCode,
+    required String password,
+    required String uid,
+    bool syncEnabled = true,
+    bool consent = true,
+  }) async {
+    if (!isPlatformSupported) return false;
+    try {
+      final result = await _method.invokeMethod<bool>('start', <String, Object?>{
+        'roomCode': roomCode,
+        'password': password,
+        'uid': uid,
+        'syncEnabled': syncEnabled,
+        'consent': consent,
+      });
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Stops the service and never leaves a local session behind.
+  Future<bool> stop() async {
+    if (!isPlatformSupported) return false;
+    try {
+      final result = await _method.invokeMethod<bool>('stop');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> setSyncEnabled(bool enabled) async {
+    if (!isPlatformSupported) return false;
+    try {
+      final result = await _method.invokeMethod<bool>(
+        'setSyncEnabled',
+        <String, Object?>{'enabled': enabled},
+      );
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<SyncStatus> getStatus() async {
+    if (!isPlatformSupported) return SyncStatus.idle;
+    try {
+      final map = await _method.invokeMethod<Object?>('getStatus');
+      return SyncStatus.fromMap(map);
+    } on PlatformException {
+      return SyncStatus.idle;
+    }
+  }
+
+  Future<void> openUsageAccessSettings() => _invokeVoid('openUsageAccessSettings');
+
+  Future<void> openBatteryOptimizationSettings() => _invokeVoid('openBatteryOptimizationSettings');
+
+  Future<void> openNotificationSettings() => _invokeVoid('openNotificationSettings');
+
+  Future<bool> hasUsageAccess() async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('hasUsageAccess') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> isBatteryOptimizationIgnored() async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('isBatteryOptimizationIgnored') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<void> _invokeVoid(String method) async {
+    if (!isPlatformSupported) return;
+    try {
+      await _method.invokeMethod<void>(method);
+    } on PlatformException {
+      // Settings intents can fail on heavily modified OEM ROMs; the UI already
+      // tells the user the manual path, so we never surface a crash here.
+    }
+  }
+
+  /// Live status stream. Falls back to a single idle snapshot where the native
+  /// engine is unavailable (web).
+  Stream<SyncStatus> watchStatus() {
+    if (!isPlatformSupported) {
+      return Stream<SyncStatus>.value(SyncStatus.idle);
+    }
+    return _statusStream ??= _events
+        .receiveBroadcastStream()
+        .map((event) => SyncStatus.fromMap(event))
+        .handleError((Object _) {})
+        .asBroadcastStream();
+  }
+}

@@ -1,0 +1,126 @@
+package com.p7studio.pixora.engine
+
+import android.app.Activity
+import android.content.Context
+import com.google.firebase.auth.FirebaseAuth
+import com.p7studio.pixora.MainActivity
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.MethodChannel
+
+/**
+ * Flutter bridge for the native sync engine.
+ *
+ *  MethodChannel com.pixora/sync
+ *    start {roomCode, password, uid, syncEnabled, consent} -> Bool
+ *    stop -> Bool
+ *    setSyncEnabled {enabled} -> Bool
+ *    getStatus -> Map
+ *    openUsageAccessSettings / openBatteryOptimizationSettings / openNotificationSettings
+ *    hasUsageAccess / isBatteryOptimizationIgnored -> Bool
+ *  EventChannel com.pixora/sync/status -> Map snapshot
+ */
+class SyncMethodChannel(private val context: Context) :
+    MethodChannel.MethodCallHandler,
+    EventChannel.StreamHandler {
+
+    private var eventSink: EventChannel.EventSink? = null
+    private val listener: (Map<String, Any?>) -> Unit = { snapshot ->
+        MainActivity.runOnUi {
+            eventSink?.success(snapshot)
+        }
+    }
+
+    fun attach(methodChannel: MethodChannel, eventChannel: EventChannel) {
+        methodChannel.setMethodCallHandler(this)
+        eventChannel.setStreamHandler(this)
+    }
+
+    fun detach() {
+        SyncStatusBridge.removeListener(listener)
+        eventSink = null
+    }
+
+    override fun onMethodCall(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "start" -> result.success(handleStart(call))
+            "stop" -> result.success(handleStop())
+            "setSyncEnabled" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                result.success(handleSetSyncEnabled(enabled))
+            }
+            "getStatus" -> result.success(SyncStatusBridge.snapshot())
+            "openUsageAccessSettings" -> {
+                PermissionHelper.openUsageAccessSettings(context)
+                result.success(null)
+            }
+            "openBatteryOptimizationSettings" -> {
+                PermissionHelper.openBatteryOptimizationSettings(context)
+                result.success(null)
+            }
+            "openNotificationSettings" -> {
+                PermissionHelper.openNotificationSettings(context)
+                result.success(null)
+            }
+            "hasUsageAccess" -> result.success(PermissionHelper.hasUsageAccess(context))
+            "isBatteryOptimizationIgnored" -> result.success(PermissionHelper.isBatteryOptimizationIgnored(context))
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun handleStart(call: io.flutter.plugin.common.MethodCall): Boolean {
+        val roomCode = call.argument<String>("roomCode")?.trim()
+        val password = call.argument<String>("password")
+        val uid = call.argument<String>("uid")
+        val syncEnabled = call.argument<Boolean>("syncEnabled") ?: true
+        val consent = call.argument<Boolean>("consent") ?: true
+        if (roomCode.isNullOrBlank() || password.isNullOrBlank() || uid.isNullOrBlank()) return false
+        if (!consent) return false
+
+        val prefs = SyncPrefs(context)
+        prefs.roomCode = roomCode
+        prefs.password = password
+        prefs.uid = uid
+        prefs.syncEnabled = syncEnabled
+        prefs.consentAccepted = true
+        prefs.pendingLeaveRoomCode = null
+        return FocusSyncService.start(context)
+    }
+
+    private fun handleStop(): Boolean {
+        val prefs = SyncPrefs(context)
+        val roomCode = prefs.roomCode
+        val uid = prefs.uid ?: FirebaseAuth.getInstance().currentUser?.uid
+
+        // Fix #17: an explicit disconnect queues a durable leave job; a killed app
+        // never deletes the room because this path is not reached.
+        if (roomCode != null && uid != null) {
+            prefs.pendingLeaveRoomCode = roomCode
+            SyncKeepAliveWorker.scheduleLeaveRetry(context)
+        }
+        FocusSyncService.stop(context)
+        prefs.clearSession()
+        return true
+    }
+
+    private fun handleSetSyncEnabled(enabled: Boolean): Boolean {
+        SyncPrefs(context).syncEnabled = enabled
+        return FocusSyncService.toggle(context, enabled)
+    }
+
+    override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+        eventSink = events
+        SyncStatusBridge.addListener(listener)
+        events?.success(SyncStatusBridge.snapshot())
+    }
+
+    override fun onCancel(arguments: Any?) {
+        SyncStatusBridge.removeListener(listener)
+        eventSink = null
+    }
+}
+
+/** Minimal bag of Activity helpers used by the engine. */
+object ActivityHelper {
+    @Volatile
+    var current: Activity? = null
+}

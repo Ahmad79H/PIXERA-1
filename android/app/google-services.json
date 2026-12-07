@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "623297213169",
+    "project_id": "pixora-da293",
+    "storage_bucket": "pixora-da293.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:623297213169:android:f0833da68f685a5d056f50",
+        "android_client_info": {
+          "package_name": "com.p7studio.pixora"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "623297213169-avnka7plhtrv63i497ag0g6mqqu2heig.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.p7studio.pixora",
+            "certificate_hash": "7c4fc6937db66c96c724ba7425010c8c73f1c3aa"
+          }
+        },
+        {
+          "client_id": "623297213169-o1apsplosclv2kcssh5ndln5gnnjkem2.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCg2xiaO3rLyD6KlUmcuJk6mGeBjjprfq0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "623297213169-o1apsplosclv2kcssh5ndln5gnnjkem2.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

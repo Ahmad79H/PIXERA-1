@@ -1,0 +1,167 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/session/room_session_store.dart';
+import '../../core/theme/colors.dart';
+import '../../core/theme/components/material_kit.dart';
+import '../../providers.dart';
+
+/// Consent + required permissions gate. Shown before entering Focus Room and
+/// before sync starts. Re-checks on resume.
+class PermissionGate extends ConsumerStatefulWidget {
+  const PermissionGate({super.key, required this.onReady});
+
+  final VoidCallback onReady;
+
+  @override
+  ConsumerState<PermissionGate> createState() => _PermissionGateState();
+}
+
+class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBindingObserver {
+  bool _usage = false;
+  bool _battery = false;
+  bool _consent = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  Future<void> _refresh() async {
+    final sync = ref.read(syncServiceProvider);
+    final usage = await sync.hasUsageAccess();
+    final battery = await sync.isBatteryOptimizationIgnored();
+    final consent = await ref.read(sessionStoreProvider).getConsentAccepted();
+    if (!mounted) return;
+    setState(() {
+      _usage = usage;
+      _battery = battery;
+      _consent = consent;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final ready = _usage && _battery && _consent;
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(18, 12, 18, 40),
+      children: <Widget>[
+        Text('Before you start',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: palette.ink)),
+        const SizedBox(height: 8),
+        Text(
+          'The Focus Room shares which app is open and your screen time with one partner, encrypted on this device before it is uploaded. Pixora needs two Android permissions to do that reliably.',
+          style: TextStyle(fontSize: 13, height: 1.55, color: palette.inkSoft),
+        ),
+        const SizedBox(height: 18),
+        _PermRow(
+          title: 'Usage access',
+          body: 'Reads which app is in the foreground so your partner sees "Reading" or "WhatsApp". No screenshots, no keystrokes.',
+          granted: _usage,
+          actionLabel: 'Open settings',
+          onTap: () => ref.read(syncServiceProvider).openUsageAccessSettings(),
+        ),
+        const SizedBox(height: 12),
+        _PermRow(
+          title: 'Unrestricted battery',
+          body: 'Keeps the sync service alive when the screen is off without hammering the battery — it sleeps while locked.',
+          granted: _battery,
+          actionLabel: 'Allow',
+          onTap: () => ref.read(syncServiceProvider).openBatteryOptimizationSettings(),
+        ),
+        const SizedBox(height: 12),
+        GlassCard(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Checkbox(
+                value: _consent,
+                onChanged: (value) async {
+                  await ref.read(sessionStoreProvider).setConsentAccepted(value ?? false);
+                  await _refresh();
+                },
+              ),
+              Expanded(
+                child: Text(
+                  'I understand that while a Focus Room is active, my partner sees the app I have open, my battery level, and my screen time, and that this data is end-to-end encrypted with the room password.',
+                  style: TextStyle(fontSize: 12.5, height: 1.5, color: palette.ink),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        PrimaryButton(
+          label: ready ? 'Continue' : 'Permissions required',
+          icon: Icons.check_circle_outline_rounded,
+          onPressed: ready ? widget.onReady : _refresh,
+        ),
+        const SizedBox(height: 10),
+        TextButton(onPressed: _refresh, child: const Text('Re-check permissions')),
+      ],
+    );
+  }
+}
+
+class _PermRow extends StatelessWidget {
+  const _PermRow({
+    required this.title,
+    required this.body,
+    required this.granted,
+    required this.actionLabel,
+    required this.onTap,
+  });
+
+  final String title;
+  final String body;
+  final bool granted;
+  final String actionLabel;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return GlassCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+                  color: granted ? palette.positive : palette.warning, size: 20),
+              const SizedBox(width: 9),
+              Expanded(
+                child: Text(title,
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800, color: palette.ink)),
+              ),
+              if (!granted)
+                TextButton(onPressed: onTap, child: Text(actionLabel)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(body, style: TextStyle(fontSize: 12, height: 1.5, color: palette.inkSoft)),
+        ],
+      ),
+    );
+  }
+}
+
+/// Persisted-consent helper used by the room entry screens.
+Future<bool> readConsent(WidgetRef ref) async {
+  final RoomSessionStore store = ref.read(sessionStoreProvider);
+  return store.getConsentAccepted();
+}

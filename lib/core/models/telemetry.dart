@@ -1,0 +1,203 @@
+/// Wire-compatible telemetry payload models for the Focus Room.
+///
+/// Field names and clamping rules mirror the backend JSON contract exactly.
+library;
+
+class LiveTelemetryPayload {
+  const LiveTelemetryPayload({
+    this.packageName = '',
+    this.appLabel = '',
+    this.appOpenedAtMs = 0,
+    this.isScreenLocked = false,
+    this.isInCall = false,
+    this.syncPaused = false,
+    this.hasUsagePermission = true,
+    this.batteryPercent = -1,
+    this.isCharging = false,
+    this.screenTime24hMs = 0,
+    this.updatedAtMs = 0,
+  });
+
+  final String packageName;
+  final String appLabel;
+  final int appOpenedAtMs;
+  final bool isScreenLocked;
+  final bool isInCall;
+  final bool syncPaused;
+  final bool hasUsagePermission;
+  final int batteryPercent;
+  final bool isCharging;
+  final int screenTime24hMs;
+  final int updatedAtMs;
+
+  bool get hasApp => packageName.isNotEmpty;
+
+  LiveTelemetryPayload copyWith({
+    String? packageName,
+    String? appLabel,
+    int? appOpenedAtMs,
+    bool? isScreenLocked,
+    bool? isInCall,
+    bool? syncPaused,
+    bool? hasUsagePermission,
+    int? batteryPercent,
+    bool? isCharging,
+    int? screenTime24hMs,
+    int? updatedAtMs,
+  }) {
+    return LiveTelemetryPayload(
+      packageName: packageName ?? this.packageName,
+      appLabel: appLabel ?? this.appLabel,
+      appOpenedAtMs: appOpenedAtMs ?? this.appOpenedAtMs,
+      isScreenLocked: isScreenLocked ?? this.isScreenLocked,
+      isInCall: isInCall ?? this.isInCall,
+      syncPaused: syncPaused ?? this.syncPaused,
+      hasUsagePermission: hasUsagePermission ?? this.hasUsagePermission,
+      batteryPercent: batteryPercent ?? this.batteryPercent,
+      isCharging: isCharging ?? this.isCharging,
+      screenTime24hMs: screenTime24hMs ?? this.screenTime24hMs,
+      updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+    );
+  }
+
+  @override
+  String toString() =>
+      'LiveTelemetryPayload(pkg: $packageName, label: $appLabel, locked: $isScreenLocked, call: $isInCall)';
+}
+
+class RecentAppUsage {
+  const RecentAppUsage({
+    required this.packageName,
+    required this.appLabel,
+    required this.totalDurationMs,
+    required this.lastUsedAtMs,
+    this.sessionCount = 1,
+  });
+
+  final String packageName;
+  final String appLabel;
+  final int totalDurationMs;
+  final int lastUsedAtMs;
+  final int sessionCount;
+
+  RecentAppUsage copyWith({
+    String? packageName,
+    String? appLabel,
+    int? totalDurationMs,
+    int? lastUsedAtMs,
+    int? sessionCount,
+  }) {
+    return RecentAppUsage(
+      packageName: packageName ?? this.packageName,
+      appLabel: appLabel ?? this.appLabel,
+      totalDurationMs: totalDurationMs ?? this.totalDurationMs,
+      lastUsedAtMs: lastUsedAtMs ?? this.lastUsedAtMs,
+      sessionCount: sessionCount ?? this.sessionCount,
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is RecentAppUsage &&
+      other.packageName == packageName &&
+      other.appLabel == appLabel &&
+      other.totalDurationMs == totalDurationMs &&
+      other.lastUsedAtMs == lastUsedAtMs &&
+      other.sessionCount == sessionCount;
+
+  @override
+  int get hashCode =>
+      Object.hash(packageName, appLabel, totalDurationMs, lastUsedAtMs, sessionCount);
+}
+
+class UsageHistoryPayload {
+  const UsageHistoryPayload({
+    this.updatedAtMs = 0,
+    this.screenTime24hMs = 0,
+    this.recentApps = const <RecentAppUsage>[],
+    this.apps24h = const <RecentAppUsage>[],
+  });
+
+  final int updatedAtMs;
+  final int screenTime24hMs;
+  final List<RecentAppUsage> recentApps;
+  final List<RecentAppUsage> apps24h;
+
+  static const UsageHistoryPayload empty = UsageHistoryPayload();
+}
+
+/// Snapshot reported by the native Kotlin sync service through the EventChannel.
+class SyncStatus {
+  const SyncStatus({
+    this.isServiceRunning = false,
+    this.isScreenLocked = false,
+    this.isInCall = false,
+    this.isSyncEnabled = true,
+    this.currentAppLabel = '',
+    this.currentPackage = '',
+    this.appOpenedAtMs = 0,
+    this.batteryPercent = -1,
+    this.isCharging = false,
+    this.screenTime24hMs = 0,
+    this.lastSyncedAtMs = 0,
+    this.lastLocalUpdateAtMs = 0,
+  });
+
+  final bool isServiceRunning;
+  final bool isScreenLocked;
+  final bool isInCall;
+  final bool isSyncEnabled;
+  final String currentAppLabel;
+  final String currentPackage;
+  final int appOpenedAtMs;
+  final int batteryPercent;
+  final bool isCharging;
+  final int screenTime24hMs;
+  final int lastSyncedAtMs;
+  final int lastLocalUpdateAtMs;
+
+  static const SyncStatus idle = SyncStatus();
+
+  factory SyncStatus.fromMap(Object? raw) {
+    if (raw is! Map) return SyncStatus.idle;
+    int asInt(String key, int fallback) {
+      final value = raw[key];
+      if (value is int) return value;
+      if (value is num) return value.toInt();
+      return fallback;
+    }
+
+    bool asBool(String key, bool fallback) {
+      final value = raw[key];
+      return value is bool ? value : fallback;
+    }
+
+    String asString(String key) {
+      final value = raw[key];
+      return value is String ? value : '';
+    }
+
+    return SyncStatus(
+      isServiceRunning: asBool('isServiceRunning', false),
+      isScreenLocked: asBool('isScreenLocked', false),
+      isInCall: asBool('isInCall', false),
+      isSyncEnabled: asBool('isSyncEnabled', true),
+      currentAppLabel: asString('currentAppLabel'),
+      currentPackage: asString('currentPackage'),
+      appOpenedAtMs: asInt('appOpenedAtMs', 0),
+      batteryPercent: asInt('batteryPercent', -1),
+      isCharging: asBool('isCharging', false),
+      screenTime24hMs: asInt('screenTime24hMs', 0),
+      lastSyncedAtMs: asInt('lastSyncedAtMs', 0),
+      lastLocalUpdateAtMs: asInt('lastLocalUpdateAtMs', 0),
+    );
+  }
+
+  /// Human readable state used by the dashboard status hero.
+  String get stateLabel {
+    if (isScreenLocked && isInCall) return 'On Call';
+    if (isScreenLocked) return 'Locked';
+    if (!isSyncEnabled) return 'Paused';
+    return 'Unlocked';
+  }
+}
