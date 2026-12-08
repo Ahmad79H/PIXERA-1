@@ -2,15 +2,20 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/firebase/firebase_bootstrap.dart';
 
 /// Entry point: initializes Firebase on the owner's existing project, then runs
-/// the app. A failed bootstrap renders a readable error screen rather than a
-/// white crash.
+/// the app.
+///
+/// A failed Firebase bootstrap renders a readable error screen. Any widget build
+/// error is also rendered as readable text (see [_installErrorWidget]) instead of
+/// the bare grey box release mode shows by default.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  _installErrorWidget();
   await SystemChrome.setPreferredOrientations(const <DeviceOrientation>[
     DeviceOrientation.portraitUp,
     DeviceOrientation.portraitDown,
@@ -29,12 +34,65 @@ Future<void> main() async {
     debugPrint('Firebase bootstrap failed: $bootstrapError');
   }
 
-  runApp(ProviderScopeRoot(hasFirebase: bootstrapError == null, bootstrapError: bootstrapError));
+  // ProviderScope MUST wrap the tree: PixoraApp and every screen below it read
+  // Riverpod providers. Without this ancestor the first ref.watch throws and the
+  // whole route collapses to an empty error box.
+  runApp(
+    ProviderScope(
+      child: PixoraRoot(
+        hasFirebase: bootstrapError == null,
+        bootstrapError: bootstrapError,
+      ),
+    ),
+  );
 }
 
-/// Thin wrapper so `main.dart` holds no UI logic.
-class ProviderScopeRoot extends StatelessWidget {
-  const ProviderScopeRoot({super.key, required this.hasFirebase, this.bootstrapError});
+/// Replaces Flutter's default build-error placeholder with something that can
+/// actually be reported by a user.
+void _installErrorWidget() {
+  ErrorWidget.builder = (FlutterErrorDetails details) {
+    final message = details.exceptionAsString();
+    return Material(
+      color: const Color(0xFFF4F7FC),
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(Icons.warning_amber_rounded, size: 40, color: Color(0xFFE5484D)),
+                const SizedBox(height: 14),
+                const Text(
+                  'Something went wrong on this screen',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: Color(0xFF172033),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  maxLines: 8,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, height: 1.5, color: Color(0xFF7C879B)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  };
+}
+
+/// Chooses between the app and the bootstrap failure screen.
+class PixoraRoot extends StatelessWidget {
+  const PixoraRoot({super.key, required this.hasFirebase, this.bootstrapError});
 
   final bool hasFirebase;
   final String? bootstrapError;

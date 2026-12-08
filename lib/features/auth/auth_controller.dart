@@ -61,7 +61,15 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   StreamSubscription<User?>? _subscription;
-  final GoogleSignIn _googleSignIn = GoogleSignIn(scopes: const <String>['email', 'profile']);
+
+  /// Created lazily: constructing GoogleSignIn eagerly can throw on a device
+  /// whose Google Play services / OAuth client are misconfigured, and a throw
+  /// here would abort the whole provider and blank the app.
+  GoogleSignIn? _googleSignInCache;
+
+  GoogleSignIn get _googleSignIn {
+    return _googleSignInCache ??= GoogleSignIn(scopes: const <String>['email', 'profile']);
+  }
 
   void _attach() {
     try {

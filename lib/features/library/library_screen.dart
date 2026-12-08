@@ -56,14 +56,22 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           filter: _filter,
         );
 
+    // A NoScrollbar-less ListView wants a bounded cross axis; within the
+    // AppShell Scaffold the body already is. Nothing here may throw.
     return Scaffold(
       backgroundColor: Colors.transparent,
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => showBookEditorSheet(context),
-        backgroundColor: palette.isBrutalist ? palette.ink : palette.accent,
-        foregroundColor: palette.isBrutalist ? palette.accentGradient : Colors.white,
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Add book'),
+      // The shell's bottom bar floats above this Scaffold (extendBody), so the
+      // FAB needs to clear it. Without this lift the primary action is hidden
+      // behind the navigation bar and effectively unreachable.
+      floatingActionButton: Padding(
+        padding: const EdgeInsets.only(bottom: 78),
+        child: FloatingActionButton.extended(
+          onPressed: () => showBookEditorSheet(context),
+          backgroundColor: palette.isBrutalist ? palette.ink : palette.accent,
+          foregroundColor: palette.isBrutalist ? palette.accentGradient : Colors.white,
+          icon: const Icon(Icons.add_rounded),
+          label: const Text('Add book'),
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: () async => setState(() {}),
@@ -150,7 +158,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
                 itemCount: ShelfFilter.values.length,
-                separatorBuilder: (_, __) => const SizedBox(width: 8),
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
                 itemBuilder: (context, index) {
                   final filter = ShelfFilter.values[index];
                   return ChoiceChip(

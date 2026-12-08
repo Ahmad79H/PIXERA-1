@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -43,22 +44,28 @@ class _PixoraAppState extends ConsumerState<PixoraApp> with WidgetsBindingObserv
   Future<void> _maybeShowPopup() async {
     if (_popupChecked || !mounted) return;
     _popupChecked = true;
-    final store = ref.read(sessionStoreProvider);
-    final ad = await ReleaseRepository().watchPopupAd().first.timeout(
-          const Duration(seconds: 4),
-          onTimeout: () => null,
-        );
-    final lastDay = await store.loadPopupDayKey();
-    final today = RoomSessionStore.localDayKey();
-    final shouldShow = UpdateChecker.shouldShowPopup(
-      ad: ad is PopupAd ? ad : null,
-      lastShownDayKey: lastDay,
-      todayKey: today,
-    );
-    if (!shouldShow || !mounted) return;
-    await store.savePopupDayKey(today);
-    if (!mounted) return;
-    await showPopupAdDialog(context, ad is PopupAd ? ad : PopupAd.empty);
+    // Runs from a post-frame callback: any throw here is an unhandled async
+    // error and would surface as a blank screen, so everything is guarded.
+    try {
+      final store = ref.read(sessionStoreProvider);
+      final ad = await ReleaseRepository().watchPopupAd().first.timeout(
+            const Duration(seconds: 4),
+            onTimeout: () => null,
+          );
+      final lastDay = await store.loadPopupDayKey();
+      final today = RoomSessionStore.localDayKey();
+      final shouldShow = UpdateChecker.shouldShowPopup(
+        ad: ad is PopupAd ? ad : null,
+        lastShownDayKey: lastDay,
+        todayKey: today,
+      );
+      if (!shouldShow || !mounted) return;
+      await store.savePopupDayKey(today);
+      if (!mounted) return;
+      await showPopupAdDialog(context, ad is PopupAd ? ad : PopupAd.empty);
+    } catch (error) {
+      if (kDebugMode) debugPrint('Popup ad check skipped: $error');
+    }
   }
 
   @override
@@ -113,8 +120,10 @@ class _AppGates extends ConsumerWidget {
     }
 
     if (!isPublisher && auth.isSignedIn) {
-      final blocked = ref.watch(blockedUidProvider);
-      if (blocked == auth.uid) {
+      // valueOrNull matters: comparing the AsyncValue itself to a uid always
+      // evaluated false, so the gate silently never triggered.
+      final blocked = ref.watch(blockedUidProvider).valueOrNull;
+      if (blocked != null && blocked == auth.uid) {
         return BlockedGate(onSignOut: () => ref.read(authControllerProvider.notifier).signOut());
       }
     }

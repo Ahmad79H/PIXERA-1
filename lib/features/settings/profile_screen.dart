@@ -110,7 +110,12 @@ class _ProfileTabState extends ConsumerState<ProfileTab> {
                 backgroundColor: palette.isBrutalist ? palette.accentGradient : palette.accent.withValues(alpha: 0.18),
                 foregroundImage: auth.photoUrl == null ? null : NetworkImage(auth.photoUrl!),
                 child: Text(
-                  (auth.displayName ?? 'P').characters.first.toUpperCase(),
+                  ((auth.displayName ?? '').trim().isEmpty
+                          ? 'P'
+                          : (auth.displayName ?? '').trim())
+                      .characters
+                      .first
+                      .toUpperCase(),
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: palette.ink),
                 ),
               ),

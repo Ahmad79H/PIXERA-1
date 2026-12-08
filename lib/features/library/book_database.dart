@@ -19,11 +19,12 @@ class BookDatabase {
       StreamController<List<Book>>.broadcast();
 
   Future<Database> _open() async {
-    if (_injected != null) return _injected;
+    final injected = _injected;
+    if (injected != null) return injected;
     final existing = _db;
     if (existing != null) return existing;
     final path = '${await getDatabasesPath()}/$databaseName';
-    final db = await openDatabase(
+    final Database db = await openDatabase(
       path,
       version: 2,
       onCreate: (db, version) async {
@@ -64,12 +65,18 @@ class BookDatabase {
   }
 
   Future<List<Book>> fetchAll() async {
-    final db = await _open();
-    final rows = await db.query(
-      tableName,
-      orderBy: 'updatedAtMs DESC, id DESC',
-    );
-    return rows.map(Book.fromMap).toList(growable: false);
+    try {
+      final db = await _open();
+      final rows = await db.query(
+        tableName,
+        orderBy: 'updatedAtMs DESC, id DESC',
+      );
+      return rows.map(Book.fromMap).toList(growable: false);
+    } catch (_) {
+      // The shelf is local storage, never a reason to blank the UI: surface an
+      // empty shelf instead of tearing down the screen.
+      return const <Book>[];
+    }
   }
 
   Future<Book> upsert(Book book) async {
