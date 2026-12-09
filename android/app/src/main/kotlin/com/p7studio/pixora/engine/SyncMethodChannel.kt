@@ -93,9 +93,13 @@ class SyncMethodChannel(private val context: Context) :
 
         // Fix #17: an explicit disconnect queues a durable leave job; a killed app
         // never deletes the room because this path is not reached.
+        //
+        // The room code and uid are passed into the job explicitly: clearSession()
+        // below wipes them from prefs, and the worker used to read them from
+        // there, so the leave silently never happened.
         if (roomCode != null && uid != null) {
             prefs.pendingLeaveRoomCode = roomCode
-            SyncKeepAliveWorker.scheduleLeaveRetry(context)
+            SyncKeepAliveWorker.scheduleLeaveRetry(context, roomCode = roomCode, uid = uid)
         }
         FocusSyncService.stop(context)
         prefs.clearSession()

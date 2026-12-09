@@ -91,9 +91,17 @@ class UsageAggregationTest {
         assertEquals(10L, UsageTelemetryTracker.mergeIntervalsDurationMs(listOf(0L to 10L)))
         assertEquals(20L, UsageTelemetryTracker.mergeIntervalsDurationMs(listOf(0L to 10L, 5L to 20L)))
         assertEquals(20L, UsageTelemetryTracker.mergeIntervalsDurationMs(listOf(0L to 10L, 10L to 20L)))
+        // Unsorted input: (0,10) and (5,15) merge to (0,15) = 15ms, plus the
+        // disjoint (20,25) = 5ms. Total is 20ms, not 25ms -- the old expectation
+        // double-counted the overlapping head instead of merging it.
         assertEquals(
-            25L,
+            20L,
             UsageTelemetryTracker.mergeIntervalsDurationMs(listOf(20L to 25L, 0L to 10L, 5L to 15L)),
+        )
+        // A gap of exactly 1ms must not be merged away.
+        assertEquals(
+            16L,
+            UsageTelemetryTracker.mergeIntervalsDurationMs(listOf(0L to 10L, 11L to 17L)),
         )
     }
 

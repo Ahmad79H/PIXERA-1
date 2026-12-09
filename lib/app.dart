@@ -6,6 +6,7 @@ import 'core/models/release.dart';
 import 'core/session/room_session_store.dart';
 import 'core/theme/colors.dart';
 import 'core/theme/theme.dart';
+import 'core/version/app_version.dart';
 import 'features/auth/auth_gate.dart';
 import 'features/gates/blocked_gate.dart';
 import 'features/gates/mandatory_update_gate.dart';
@@ -112,8 +113,8 @@ class _AppGates extends ConsumerWidget {
     final isPublisher = ref.watch(isPublisherProvider);
     final release = ref.watch(releaseProvider).valueOrNull;
     final auth = ref.watch(authControllerProvider);
-
-    const currentVersion = int.fromEnvironment('PIXORA_VERSION_CODE', defaultValue: 6);
+    // Real installed build number, not a hardcoded literal.
+    final currentVersion = ref.watch(appVersionProvider).versionCode;
 
     if (UpdateChecker.isMandatoryUpdate(currentVersion, release) && !isPublisher) {
       return MandatoryUpdateGate(release: release);

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'core/firebase/firebase_bootstrap.dart';
+import 'core/version/app_version.dart';
 
 /// Entry point: initializes Firebase on the owner's existing project, then runs
 /// the app.
@@ -34,11 +35,18 @@ Future<void> main() async {
     debugPrint('Firebase bootstrap failed: $bootstrapError');
   }
 
+  // The installed build number drives the update gate, so it is read from the
+  // platform rather than hardcoded.
+  final appVersion = await AppVersion.load();
+
   // ProviderScope MUST wrap the tree: PixoraApp and every screen below it read
   // Riverpod providers. Without this ancestor the first ref.watch throws and the
   // whole route collapses to an empty error box.
   runApp(
     ProviderScope(
+      overrides: <Override>[
+        appVersionProvider.overrideWithValue(appVersion),
+      ],
       child: PixoraRoot(
         hasFirebase: bootstrapError == null,
         bootstrapError: bootstrapError,

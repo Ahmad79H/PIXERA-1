@@ -1155,10 +1155,11 @@ object CachedUsageCodec {
 
 /** Mirror of the Dart-side update policy for native gating decisions. */
 object UpdateCheckerNative {
+    // Must mirror the deployed Firestore rules, which authorize only the owner
+    // account. Extra client-side entries would grant nothing server-side and
+    // would let the native gate disagree with the rules.
     private val publisherEmails = setOf(
         "shitassguy1@gmail.com",
-        "prabhatrsingh16@gmail.com",
-        "ahmadhassanhaha1@gmail.com",
     )
 
     fun isPublisher(uid: String?): Boolean {

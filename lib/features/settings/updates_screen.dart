@@ -4,13 +4,12 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/models/release.dart';
 import '../../core/theme/colors.dart';
+import '../../core/version/app_version.dart';
 import '../../core/theme/components/material_kit.dart';
 import '../../providers.dart';
 import 'developer_panel.dart';
 import 'release_repository.dart';
 import 'update_checker.dart';
-
-const int kCurrentVersionCode = 6;
 
 /// Software update screen: current build, check button, update card.
 class UpdatesScreen extends ConsumerStatefulWidget {
@@ -41,7 +40,10 @@ class _UpdatesScreenState extends ConsumerState<UpdatesScreen> {
     final palette = context.palette;
     final streamed = ref.watch(releaseProvider).valueOrNull;
     final release = _fetched ?? streamed;
-    final state = UpdateChecker.resolve(currentVersionCode: kCurrentVersionCode, release: release);
+    // Real installed build, shared with the app-level update gate.
+    final appVersion = ref.watch(appVersionProvider);
+    final currentVersionCode = appVersion.versionCode;
+    final state = UpdateChecker.resolve(currentVersionCode: currentVersionCode, release: release);
     final isPublisher = ref.watch(isPublisherProvider);
 
     return ListView(
@@ -55,7 +57,14 @@ class _UpdatesScreenState extends ConsumerState<UpdatesScreen> {
         GlassCard(
           child: Row(
             children: <Widget>[
-              Expanded(child: StatBlock(label: 'Installed build', value: '$kCurrentVersionCode')),
+              Expanded(
+                child: StatBlock(
+                  label: 'Installed build',
+                  value: appVersion.isKnown
+                      ? '$currentVersionCode'
+                      : '$currentVersionCode (fallback)',
+                ),
+              ),
               Expanded(
                 child: StatBlock(
                   label: 'Status',
@@ -81,7 +90,7 @@ class _UpdatesScreenState extends ConsumerState<UpdatesScreen> {
                           style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: palette.ink)),
                     ),
                     StatusPill(
-                      label: UpdateChecker.isMandatoryUpdate(kCurrentVersionCode, state.release)
+                      label: UpdateChecker.isMandatoryUpdate(currentVersionCode, state.release)
                           ? 'Required'
                           : 'Optional',
                       color: palette.warning,

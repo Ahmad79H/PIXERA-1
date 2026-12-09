@@ -200,6 +200,9 @@ class SyncStatus {
   }
 
   /// Human readable state used by the dashboard status hero.
+  ///
+  /// Order matters: a user-initiated pause outranks a missing permission, so the
+  /// "Paused" state (and its toggle) is never masked by the usage-access hint.
   String get stateLabel {
     if (!isServiceRunning) return 'Stopped';
     if (!isOnline) return 'Offline';

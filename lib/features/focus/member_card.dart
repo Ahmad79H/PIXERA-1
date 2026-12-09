@@ -134,11 +134,14 @@ class MemberCard extends StatelessWidget {
 class _AgeLabel extends StatefulWidget {
   const _AgeLabel({
     required this.updatedAt,
-    this.staleAfter = const Duration(seconds: 60),
   });
 
   final DateTime? updatedAt;
-  final Duration staleAfter;
+
+  /// A partner timestamp older than this is flagged "Stale". Not a constructor
+  /// parameter any more: no call site ever varied it, and the analyzer flagged
+  /// the unused optional parameter.
+  static const Duration staleAfter = Duration(seconds: 60);
 
   @override
   State<_AgeLabel> createState() => _AgeLabelState();
@@ -182,7 +185,7 @@ class _AgeLabelState extends State<_AgeLabel> {
     if (at == null) return const SizedBox.shrink();
     final palette = context.palette;
     final age = DateTime.now().difference(at);
-    final stale = age > widget.staleAfter;
+    final stale = age > _AgeLabel.staleAfter;
     return Text(
       stale ? 'Stale · ${Fmt.relative(age)}' : Fmt.relative(age),
       style: TextStyle(fontSize: 11, color: stale ? palette.warning : palette.inkSoft),

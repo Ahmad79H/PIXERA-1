@@ -24,16 +24,21 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
 
     override fun doWork(): Result {
         val prefs = SyncPrefs(applicationContext)
+
+        // The leave job must run even though handleStop() clears the session
+        // right after queueing it. It therefore never consults hasActiveSession,
+        // roomCode or uid -- those are gone by design. Gating it on them made the
+        // worker report success while the room was never left.
+        if (inputData.getBoolean(KEY_LEAVE_JOB, false)) return runLeaveJob(prefs)
+
         if (!prefs.hasActiveSession) return Result.success()
         if (FirebaseAuth.getInstance().currentUser == null) return Result.success()
 
         val tracker = UsageTelemetryTracker(applicationContext)
         if (tracker.isDeviceLockedOrScreenOff()) {
             // Never spin up an FGS while the screen is off.
-            if (inputData.getBoolean(KEY_LEAVE_JOB, false)) return runLeaveJob(prefs)
             return Result.success()
         }
-        if (inputData.getBoolean(KEY_LEAVE_JOB, false)) return runLeaveJob(prefs)
 
         return if (FocusSyncService.recover(applicationContext)) {
             Result.success()
@@ -43,8 +48,14 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
     }
 
     private fun runLeaveJob(prefs: SyncPrefs): Result {
-        val roomCode = prefs.pendingLeaveRoomCode ?: return Result.success()
-        val uid = prefs.uid ?: return Result.success()
+        // roomCode/uid come from the work input, with the prefs as a fallback,
+        // so a queued leave survives the session being cleared.
+        val roomCode = inputData.getString(KEY_LEAVE_ROOM)
+            ?: prefs.pendingLeaveRoomCode
+            ?: return Result.success()
+        val authUid = FirebaseAuth.getInstance().currentUser?.uid
+        val uid = inputData.getString(KEY_LEAVE_UID) ?: prefs.uid ?: authUid
+            ?: return Result.success()
         val client = FirestoreRoomClient()
         val result = kotlinx.coroutines.runBlocking { client.leaveRoom(roomCode, uid) }
         return if (result.isSuccess) {
@@ -60,6 +71,8 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
         private const val RECOVERY_WORK = "pixora_sync_recovery"
         private const val LEAVE_WORK = "pixora_room_leave"
         private const val KEY_LEAVE_JOB = "leave_job"
+        private const val KEY_LEAVE_ROOM = "leave_room_code"
+        private const val KEY_LEAVE_UID = "leave_uid"
 
         fun schedulePeriodic(context: Context) {
             val request = PeriodicWorkRequestBuilder<SyncKeepAliveWorker>(15, TimeUnit.MINUTES)
@@ -90,10 +103,16 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
         }
 
         /** Durable leave job: deletes slots/control/room until it succeeds. */
-        fun scheduleLeaveRetry(context: Context) {
-            val data = androidx.work.Data.Builder().putBoolean(KEY_LEAVE_JOB, true).build()
+        fun scheduleLeaveRetry(
+            context: Context,
+            roomCode: String? = null,
+            uid: String? = null,
+        ) {
+            val builder = androidx.work.Data.Builder().putBoolean(KEY_LEAVE_JOB, true)
+            if (!roomCode.isNullOrBlank()) builder.putString(KEY_LEAVE_ROOM, roomCode)
+            if (!uid.isNullOrBlank()) builder.putString(KEY_LEAVE_UID, uid)
             val request = OneTimeWorkRequestBuilder<SyncKeepAliveWorker>()
-                .setInputData(data)
+                .setInputData(builder.build())
                 .setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -111,6 +130,8 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
                 val wm = WorkManager.getInstance(context)
                 wm.cancelUniqueWork(PERIODIC_WORK)
                 wm.cancelUniqueWork(RECOVERY_WORK)
+                // LEAVE_WORK is deliberately NOT cancelled: a disconnect must
+                // still delete the room from Firestore even if the service stops.
             }
         }
     }

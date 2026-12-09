@@ -7,14 +7,12 @@ class UpdateChecker {
 
   /// Publisher accounts allowed to open the Developer Panel.
   ///
-  /// The deployed Firestore rules authorize `shitassguy1@gmail.com` (the
-  /// owner's account). The other addresses are legacy AI Studio developer
-  /// accounts kept only so the client-side gate matches the original app; they
-  /// have no server-side publisher rights unless they are added to the rules.
+  /// This must mirror the deployed Firestore rules exactly: those rules
+  /// authorize only `shitassguy1@gmail.com`. Keeping extra client-side emails
+  /// in this set granted nothing on the server and only made the client gate
+  /// disagree with the rules, so the legacy AI Studio accounts were removed.
   static const Set<String> publisherEmails = <String>{
     'shitassguy1@gmail.com',
-    'prabhatrsingh16@gmail.com',
-    'ahmadhassanhaha1@gmail.com',
   };
 
   static const int maxVersionCode = 100000;

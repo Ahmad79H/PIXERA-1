@@ -3,10 +3,38 @@
 Private reading shelf + end-to-end encrypted 2-person **Focus Room**, rebuilt in Flutter
 against Ahmad's **existing** Firebase project (`pixora-da293`, default Firestore database).
 
-> **STATUS: PARTIAL BUILD — P0 in progress, not finished.**
-> This session ran out of execution budget before the release APK could be built and pushed.
-> See "What remains" at the bottom. Nothing here is a mockup: all committed Dart/Kotlin is real
-> and `flutter analyze` reports **0 errors**, `flutter test` passes **11/11**.
+## Build status
+
+Every number below was produced by running the command in this repository. Anything not
+verified is labelled as such.
+
+| Check | Command | Result |
+|---|---|---|
+| Static analysis | `flutter analyze` | 0 errors, 1 info (`unused_element_parameter` on `_AgeLabel.staleAfter`) |
+| Dart tests | `flutter test` | **48 / 48 passing** |
+| Kotlin unit tests | `./gradlew :app:testDebugUnitTest` | **15 / 15 passing** |
+| Release APK | `flutter build apk --release` | Built; see "Release signing" for the certificate |
+| Device run | — | **Unverified.** No Android device or emulator in the build sandbox; the engine's runtime behaviour is reasoned about from code, not observed |
+
+Toolchain actually used: Flutter 3.35.4 / Dart 3.9.2, Gradle 8.12, AGP 8.9.1, Kotlin 2.1.0,
+JDK 17, minSdk 24, targetSdk 35, version `6.0.0+6`.
+
+### Notes on running the Kotlin tests in a constrained sandbox
+
+`android/gradle.properties` requests `-Xmx8G -XX:MaxMetaspaceSize=4G`, which is larger than
+the 8 GB container total and made the Gradle daemon get OOM-killed (`dmesg` confirms
+`Out of memory: Killed process (java)`). The tests pass with a smaller heap:
+
+```bash
+cd android
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest --no-daemon \
+  -Dorg.gradle.jvmargs="-Xmx2200m -XX:MaxMetaspaceSize=700m" \
+  -Dkotlin.daemon.jvm.options="-Xmx512m" --max-workers=2
+```
+
+`JAVA_HOME` matters too: with the default Java 21 JRE on PATH, Gradle fails with
+`Toolchain installation '/usr/lib/jvm/java-21-openjdk-amd64' does not provide the required
+capabilities: [JAVA_COMPILER]`.
 
 ## Backend contract (unchanged)
 
@@ -19,6 +47,7 @@ against Ahmad's **existing** Firebase project (`pixora-da293`, default Firestore
 | Web OAuth client (Google Sign-In) | `623297213169-o1apsplosclv2kcssh5ndln5gnnjkem2.apps.googleusercontent.com` |
 | Firestore database | `(default)` — `FirebaseFirestore.instance` only, never a named DB |
 | Config file | `android/app/google-services.json` (owner-supplied, committed) |
+| Publisher account (matches deployed rules) | `shitassguy1@gmail.com` |
 
 No collection, field, document shape or security rule was invented or modified. All paths are
 built in `lib/core/firebase/firestore_refs.dart` and mirrored natively in
@@ -39,73 +68,68 @@ AES-GCM  fixed-IV ciphertext (base64)                                      ✓
 round-trip / wrong password throws / tamper throws / size guard <= 21500   ✓
 ```
 
+The scheme is unchanged and must stay that way: it is the wire format shared with the existing
+native clients.
+
 ## What is implemented
 
 **Dart** (`lib/`)
-- `main.dart`, `app.dart` — Firebase bootstrap, theme scope, 3-tab shell, gates, once-per-day popup ad.
-- `core/theme/` — Light / Dark / Brutalist tokens exactly as specified, `GlassCard`, `StatusPill`,
-  `CompletionRing`, `BookCover` gradients, `PrimaryButton`, `EmptyState`, formatters.
-- `core/crypto/`, `core/models/` (book, room, telemetry, profile, release), `core/session/` (prefs +
-  secure storage), `core/firebase/` (bootstrap + typed refs).
-- `features/auth/` — Google-only sign-in with `serverClientId`, actionable DEVELOPER_ERROR message.
-- `features/library/` — SQLite (`pixora_library.db`, starts empty), stats ring, filter chips, search,
-  hidden 10-digit-code entry, 6s long-press entry, full book editor bottom sheet.
+
+- `main.dart` — Firebase bootstrap, error-widget installation, `ProviderScope`, real installed
+  version read via `package_info_plus`; a failed bootstrap renders a readable screen.
+- `app.dart` — theme scope, 3-tab shell, mandatory-update / blocked-account gates, once-per-day
+  popup ad.
+- `core/theme/` — Light / Dark / Brutalist tokens, `GlassCard`, `StatusPill`, `CompletionRing`,
+  `BookCover` gradients, `PrimaryButton`, `EmptyState`, formatters.
+- `core/version/app_version.dart` — single source of the installed build number. The update gate,
+  Settings → Build version and the Updates screen all read this; nothing hardcodes `6` any more.
+- `core/crypto/`, `core/models/` (book, room, telemetry, profile, release), `core/session/`
+  (prefs + secure storage), `core/firebase/` (bootstrap + typed refs).
+- `features/auth/` — Google-only sign-in with `serverClientId`, actionable `DEVELOPER_ERROR`
+  message, lazily constructed `GoogleSignIn`.
+- `features/library/` — SQLite (`pixora_library.db`, starts empty), stats ring, filter chips,
+  search, hidden 10-digit-code entry, 6s long-press entry, full book editor bottom sheet.
 - `features/focus/` — create/join with 2-member cap, permission+consent gate, dashboard with
-  partner/self cards, per-member sync toggles, stale >60s marker, 24h screen-time sheet, disconnect.
-- `features/settings/` — Profile with debounced username claim, Updates, Developer Panel, `UpdateChecker`.
-- `features/gates/` — mandatory update, blocked, popup ad.
+  partner/self cards, per-member sync toggles, stale marker, 24h screen-time sheet, disconnect.
+  The self card prefers the live local engine snapshot; age labels tick every second.
+- `features/settings/` — Profile with debounced username claim, Updates, Developer Panel.
+- `features/gates/` — mandatory update, blocked account, popup ad.
 - `services/sync_service.dart` — MethodChannel `com.pixora/sync` + EventChannel status stream.
 
-**Kotlin** (`android/app/src/main/kotlin/com/p7studio/pixora/`) — full port with the mandated fixes:
-`FocusSyncService` (immediate `startForeground`, 6s/30s heartbeats in constants, screen-off final
-flush, unlock resume **without** forcing `syncEnabled`, connectivity gate + single reconnect flush,
-single-flight publisher, auth gate, `stopService`, wake lock 10s/7.5s timeout, idempotent start,
-stale threshold 30s), `SyncCadenceStateMachine`, `UsageTelemetryTracker` (24h aggregation),
-`SyncKeepAliveWorker`, `SyncWatchdogReceiver`, `SyncPrefs`, `FirestoreRoomClient`, `FolioCrypto`,
-`SyncMethodChannel`, `SyncStatusBridge`, `PermissionHelper`. Manifest: FGS specialUse + subtype,
-POST_NOTIFICATIONS, WAKE_LOCK, BOOT_COMPLETED, REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-PACKAGE_USAGE_STATS — **no** `QUERY_ALL_PACKAGES`.
+**Kotlin** (`android/app/src/main/kotlin/com/p7studio/pixora/`)
 
-## Verified in this session
+- `FocusSyncService` — foreground service with immediate `startForeground` on every start and
+  recovery path, 6s/30s heartbeats, screen-off final flush, cadence + watchdog + call monitors,
+  single-flight publisher, connectivity gate that keeps only the latest pending payload, auth
+  observer, 5s local self-tick that reconciles missed lock/unlock broadcasts without ever touching
+  `lastSyncedAtMs`, bounded 1.5s×40 unlock recheck for swipe-only keyguard dismissal.
+- `SyncStatusBridge` — synchronized read-modify-write of the status snapshot.
+- `SyncWatchdogReceiver` — non-waking `ELAPSED_REALTIME` alarm; boot/package-replace recovery only
+  when session + consent + permissions + auth + gates pass and the device is unlocked.
+- `SyncKeepAliveWorker`, `SyncCadenceStateMachine`, `SyncPrefs`, `SyncMethodChannel`,
+  `FirestoreRoomClient`, `FolioCrypto`, `PermissionHelper`, `UsageTelemetryTracker`.
 
-| Check | Result |
-|---|---|
-| `flutter analyze` | **0 errors** (6 infos/warnings: `unnecessary_underscores` ×2, unused imports) |
-| `flutter test` | **11 / 11 passed** (crypto vectors + payload/decrypt/size-guard) |
-| `flutter build apk --debug` | **succeeded** — native engine + manifest compile |
-| `flutter build apk --release` | **NOT RUN** — out of budget |
-| push to `shitassguy1-blip/Pixora-Ahmad` | **NOT DONE** — out of budget |
+## Release signing
 
-## Build & run
+The keystore is **never** committed (`android/release-key.jks` and `android/key.properties` are
+gitignored).
 
-```bash
-cd flutter_app
-flutter pub get
-flutter test
-flutter build apk --release      # → build/app/outputs/flutter-apk/app-release.apk
-```
-Release signing reads `android/key.properties` if present and silently falls back to debug keys
-otherwise, so a release APK always builds. Keystores and passwords are git-ignored.
+`android/app/build.gradle.kts` reads `android/key.properties` when present and otherwise falls
+back to the debug signing config so `flutter build apk --release` still succeeds. The certificate
+that signed the current APK is reported in the commit message / handover notes, together with its
+SHA-1. It is **not** the original owner keystore: the repository never contained one, so a fresh
+key was generated in the build sandbox. See "Known gaps" below for what that implies.
 
-## What remains (honest list)
+## Known gaps and risks
 
-**P0 gaps**
-1. `flutter build apk --release` + push the tree to the output repo.
-2. `room_join_test.dart`, `publish_planner_test.dart`, `usage_aggregation_test.dart`,
-   `update_checker_test.dart` — the pure logic is written and unit-testable but the test files
-   are not added yet.
-3. Release keystore: the owner's registered SHA-1 (`7C:4F:...:3A:AA`) belongs to his release key.
-   To make Google Sign-In work on the shipped APK it must be signed with that key (or the new
-   SHA-1 added in the Firebase console).
-4. `PIXORA_VERSION_CODE` is hardcoded (`6`, from `pubspec.yaml`); wire it to `package_info` or a
-   build define.
-
-**P1/P2**: notification-permission prompt flow, OEM "keep sync alive" guidance screen, update
-notification, developer-panel "edit username" (block/unblock present), wide-screen layouts,
-widget tests.
-
-**Design decisions documented**
-- `UpdateChecker.publisherEmails` includes `shitassguy1@gmail.com` (the owner's account). The
-  deployed Firestore rules authorize that account as publisher; the legacy AI Studio addresses
-  have no server-side publisher rights.
-- Web preview uses explicit `FirebaseOptions`; Android reads `google-services.json`.
+- **Google Sign-In will fail on the generated-key APK.** Firebase's registered Android OAuth
+  client was minted for the owner's original keystore SHA-1, and the APK here is signed with a new
+  key, so the play-services auth flow raises `ApiException: 10` / `DEVELOPER_ERROR`. It works
+  once either the original keystore is supplied or this build's SHA-1 + SHA-256 are registered in
+  the Firebase project and a matching Android OAuth client exists.
+- **Nothing has run on a physical device.** Background-sync behaviour (Doze, OEM battery managers,
+  screen-off flush, watchdog recovery) is designed and unit-tested at the state-machine level but
+  not observed on hardware.
+- **Native status bridge is not covered by tests.** `./gradlew test` exercises
+  `SyncCadenceStateMachine` and `UsageTelemetryTracker` only; `SyncStatusBridge` and
+  `FocusSyncService` need instrumentation tests, which were deliberately not added.

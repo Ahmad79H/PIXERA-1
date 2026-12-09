@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/colors.dart';
 import '../../core/theme/components/material_kit.dart';
+import '../../core/version/app_version.dart';
 import '../../providers.dart';
 import 'updates_screen.dart';
 
@@ -16,7 +17,8 @@ class SettingsTab extends ConsumerWidget {
     final mode = ref.watch(themeModeProvider);
     final isPublisher = ref.watch(isPublisherProvider);
     final release = ref.watch(releaseProvider).valueOrNull;
-    final hasUpdate = release != null && release.latestVersionCode > kCurrentVersionCode;
+    final appVersion = ref.watch(appVersionProvider);
+    final hasUpdate = release != null && release.latestVersionCode > appVersion.versionCode;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(18, 12, 18, 120),
@@ -62,7 +64,9 @@ class SettingsTab extends ConsumerWidget {
                 onTap: () => showAboutDialog(
                   context: context,
                   applicationName: 'Pixora',
-                  applicationVersion: '6.0.0 (build $kCurrentVersionCode)',
+                  applicationVersion: appVersion.isKnown
+                      ? '${appVersion.versionName} (build ${appVersion.versionCode})'
+                      : 'build ${appVersion.versionCode}',
                   children: const <Widget>[
                     Text(
                       'Pixora keeps your library on this device. The Focus Room shares live app activity with one partner, encrypted with AES-256-GCM before it ever leaves your phone.',
@@ -83,7 +87,9 @@ class SettingsTab extends ConsumerWidget {
               ListTile(
                 leading: const Icon(Icons.tag_rounded),
                 title: const Text('Build version'),
-                subtitle: const Text('6.0.0 · build $kCurrentVersionCode · com.p7studio.pixora'),
+                subtitle: Text(
+                  '${appVersion.versionName} · build ${appVersion.versionCode} · com.p7studio.pixora',
+                ),
               ),
             ],
           ),
