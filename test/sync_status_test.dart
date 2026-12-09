@@ -12,6 +12,7 @@ void main() {
         'isSyncEnabled': true,
         'lastSyncedAtMs': 1234,
         'lastLocalUpdateAtMs': 5678,
+        'hasUsagePermission': false,
       });
 
       expect(status.isServiceRunning, isTrue);
@@ -19,6 +20,7 @@ void main() {
       expect(status.isScreenLocked, isTrue);
       expect(status.lastSyncedAtMs, 1234);
       expect(status.lastLocalUpdateAtMs, 5678);
+      expect(status.hasUsagePermission, isFalse);
     });
 
     test('missing isOnline defaults to true for older native snapshots', () {
@@ -43,6 +45,10 @@ void main() {
       expect(
         const SyncStatus(isServiceRunning: true, isSyncEnabled: false).stateLabel,
         'Paused',
+      );
+      expect(
+        const SyncStatus(isServiceRunning: true, hasUsagePermission: false).stateLabel,
+        'Usage access needed',
       );
       expect(const SyncStatus(isServiceRunning: true).stateLabel, 'Live');
     });

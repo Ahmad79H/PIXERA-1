@@ -23,9 +23,11 @@ object SyncStatusBridge {
         "lastSyncedAtMs" to 0L,
         "lastLocalUpdateAtMs" to 0L,
         "isOnline" to true,
+        "hasUsagePermission" to true,
     )
 
     private val listeners = mutableSetOf<(Map<String, Any?>) -> Unit>()
+    private val snapshotLock = Any()
 
     fun snapshot(): Map<String, Any?> = LinkedHashMap(snapshot)
 
@@ -51,23 +53,28 @@ object SyncStatusBridge {
         lastSyncedAtMs: Long? = null,
         lastLocalUpdateAtMs: Long? = null,
         isOnline: Boolean? = null,
+        hasUsagePermission: Boolean? = null,
     ) {
-        val next = LinkedHashMap(snapshot)
-        running?.let { next["isServiceRunning"] = it }
-        isScreenLocked?.let { next["isScreenLocked"] = it }
-        isInCall?.let { next["isInCall"] = it }
-        isSyncEnabled?.let { next["isSyncEnabled"] = it }
-        currentAppLabel?.let { next["currentAppLabel"] = it }
-        currentPackage?.let { next["currentPackage"] = it }
-        appOpenedAtMs?.let { next["appOpenedAtMs"] = it }
-        batteryPercent?.let { next["batteryPercent"] = it.toLong() }
-        isCharging?.let { next["isCharging"] = it }
-        screenTime24hMs?.let { next["screenTime24hMs"] = it }
-        lastSyncedAtMs?.let { next["lastSyncedAtMs"] = it }
-        lastLocalUpdateAtMs?.let { next["lastLocalUpdateAtMs"] = it }
-        isOnline?.let { next["isOnline"] = it }
-        if (next == snapshot) return
-        snapshot = next
+        val next = synchronized(snapshotLock) {
+            val mutable = LinkedHashMap(snapshot)
+            running?.let { mutable["isServiceRunning"] = it }
+            isScreenLocked?.let { mutable["isScreenLocked"] = it }
+            isInCall?.let { mutable["isInCall"] = it }
+            isSyncEnabled?.let { mutable["isSyncEnabled"] = it }
+            currentAppLabel?.let { mutable["currentAppLabel"] = it }
+            currentPackage?.let { mutable["currentPackage"] = it }
+            appOpenedAtMs?.let { mutable["appOpenedAtMs"] = it }
+            batteryPercent?.let { mutable["batteryPercent"] = it.toLong() }
+            isCharging?.let { mutable["isCharging"] = it }
+            screenTime24hMs?.let { mutable["screenTime24hMs"] = it }
+            lastSyncedAtMs?.let { mutable["lastSyncedAtMs"] = it }
+            lastLocalUpdateAtMs?.let { mutable["lastLocalUpdateAtMs"] = it }
+            isOnline?.let { mutable["isOnline"] = it }
+            hasUsagePermission?.let { mutable["hasUsagePermission"] = it }
+            if (mutable == snapshot) return
+            snapshot = mutable
+            mutable
+        }
         val copy = synchronized(listeners) { listeners.toList() }
         copy.forEach { listener -> runCatching { listener(LinkedHashMap(next)) } }
     }

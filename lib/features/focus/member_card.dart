@@ -150,7 +150,22 @@ class _AgeLabelState extends State<_AgeLabel> {
   @override
   void initState() {
     super.initState();
-    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+    _syncTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AgeLabel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if ((oldWidget.updatedAt == null) != (widget.updatedAt == null)) _syncTimer();
+  }
+
+  void _syncTimer() {
+    if (widget.updatedAt == null) {
+      _timer?.cancel();
+      _timer = null;
+      return;
+    }
+    _timer ??= Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
   }

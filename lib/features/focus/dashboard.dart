@@ -80,6 +80,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
             isCharging: status.isCharging,
             screenTime24hMs: status.screenTime24hMs,
             updatedAtMs: localAtMs,
+            hasUsagePermission: status.hasUsagePermission,
           )
         : myLive;
     final selfAt = useLocalSelf ? DateTime.fromMillisecondsSinceEpoch(localAtMs) : selfDocAt;
@@ -142,24 +143,31 @@ class _DashboardState extends ConsumerState<Dashboard> {
               const SizedBox(height: 6),
               Row(
                 children: <Widget>[
-                  StatusPill(
-                    label: '${members.length}/2 members',
-                    color: hasPartner ? palette.positive : palette.warning,
-                    dense: true,
+                  Expanded(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        StatusPill(
+                          label: '${members.length}/2 members',
+                          color: hasPartner ? palette.positive : palette.warning,
+                          dense: true,
+                        ),
+                        StatusPill(
+                          label: status.stateLabel,
+                          color: status.isOnline ? palette.accent : palette.warning,
+                          dense: true,
+                        ),
+                        if (status.isServiceRunning)
+                          StatusPill(
+                            label: status.isOnline ? 'Online' : 'Offline',
+                            color: status.isOnline ? palette.positive : palette.warning,
+                            dense: true,
+                          ),
+                      ],
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  StatusPill(
-                    label: status.stateLabel,
-                    color: status.isOnline ? palette.accent : palette.warning,
-                    dense: true,
-                  ),
-                  const SizedBox(width: 8),
-                  StatusPill(
-                    label: status.isOnline ? 'Online' : 'Offline',
-                    color: status.isOnline ? palette.positive : palette.warning,
-                    dense: true,
-                  ),
-                  const Spacer(),
                   TextButton(
                     onPressed: () => showScreenTimeSheet(
                       context,
@@ -266,7 +274,12 @@ class _DashboardState extends ConsumerState<Dashboard> {
 /// happen: the remote timestamp only moves after a confirmed Firestore write.
 String syncHealthLabel(SyncStatus status) {
   if (!status.isServiceRunning) return 'Sync engine stopped';
-  if (!status.isOnline) return 'Offline - ticks are queued until the connection returns';
+  if (!status.isOnline) {
+    return 'Offline - the latest state is kept and sent when the connection returns';
+  }
+  if (!status.isSyncEnabled) return 'Sync paused';
+  if (status.isScreenLocked) return 'Locked - sync resumes when you unlock';
+  if (!status.hasUsagePermission) return 'Usage access needed for live app tracking';
   if (status.lastSyncedAtMs <= 0) return 'Waiting for the first confirmed sync…';
   final age = DateTime.now().difference(
     DateTime.fromMillisecondsSinceEpoch(status.lastSyncedAtMs),

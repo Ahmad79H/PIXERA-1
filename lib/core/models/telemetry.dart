@@ -142,6 +142,7 @@ class SyncStatus {
     this.lastSyncedAtMs = 0,
     this.lastLocalUpdateAtMs = 0,
     this.isOnline = true,
+    this.hasUsagePermission = true,
   });
 
   final bool isServiceRunning;
@@ -157,6 +158,7 @@ class SyncStatus {
   final int lastSyncedAtMs;
   final int lastLocalUpdateAtMs;
   final bool isOnline;
+  final bool hasUsagePermission;
 
   static const SyncStatus idle = SyncStatus();
 
@@ -193,6 +195,7 @@ class SyncStatus {
       lastSyncedAtMs: asInt('lastSyncedAtMs', 0),
       lastLocalUpdateAtMs: asInt('lastLocalUpdateAtMs', 0),
       isOnline: asBool('isOnline', true),
+      hasUsagePermission: asBool('hasUsagePermission', true),
     );
   }
 
@@ -203,6 +206,7 @@ class SyncStatus {
     if (isScreenLocked && isInCall) return 'On Call';
     if (isScreenLocked) return 'Locked';
     if (!isSyncEnabled) return 'Paused';
+    if (!hasUsagePermission) return 'Usage access needed';
     return 'Live';
   }
 }

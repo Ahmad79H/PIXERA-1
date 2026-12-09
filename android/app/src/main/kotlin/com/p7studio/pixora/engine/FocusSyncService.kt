@@ -335,6 +335,9 @@ class FocusSyncService : Service() {
         scope.launch {
             val first = stateMutex.withLock {
                 if (lockEpoch != epoch) return@withLock null
+                // A screen-off can land right after unlock; never sample an
+                // unlocked foreground for a device that is already locked again.
+                if (tracker.isDeviceLockedOrScreenOff()) return@withLock null
                 val at = System.currentTimeMillis()
                 refreshDeviceStats(at)
                 machine.onDeviceUnlocked(at, tracker.isDeviceInCall())
@@ -737,15 +740,13 @@ class FocusSyncService : Service() {
             lastLocalUpdateAtMs = maxOf(now, System.currentTimeMillis()),
             lastSyncedAtMs = lastPushCompletedAtMs,
             isOnline = isOnline(),
+            hasUsagePermission = PermissionHelper.hasUsageAccess(applicationContext),
         )
     }
 
     /** Mirrors ConnectivityManager state into the Flutter status stream. */
     private fun publishConnectivity() {
-        SyncStatusBridge.update(
-            isOnline = isOnline(),
-            lastLocalUpdateAtMs = System.currentTimeMillis(),
-        )
+        SyncStatusBridge.update(isOnline = isOnline())
     }
 
     /**
@@ -761,29 +762,37 @@ class FocusSyncService : Service() {
         if (selfTickJob?.isActive == true) return
         selfTickJob = scope.launch {
             while (isActive && !explicitlyStopped) {
-                delay(SELF_TICK_MS)
+                // While locked the CPU is usually asleep anyway; a longer delay
+                // avoids needless work when it happens to be awake.
+                val tickMs = if (tracker.isScreenInteractive()) SELF_TICK_MS else LOCKED_SELF_TICK_MS
+                delay(tickMs)
                 if (!isActive || explicitlyStopped || !initialized) break
-                val now = System.currentTimeMillis()
-                // Decide under the same mutex the writers use, so the lock
-                // state read is fresh; run the handler outside it.
-                val reconcileToLocked: Boolean? = stateMutex.withLock {
-                    val lockedNow = tracker.isDeviceLockedOrScreenOff()
-                    if (lockedNow == machine.isScreenLocked || now - lastLockReconcileAtMs < 10_000L) {
-                        null
-                    } else {
-                        lastLockReconcileAtMs = now
-                        lockedNow
+                try {
+                    val now = System.currentTimeMillis()
+                    // Decide under the same mutex the writers use, so the lock
+                    // state read is fresh; run the handler outside it.
+                    val reconcileToLocked: Boolean? = stateMutex.withLock {
+                        val lockedNow = tracker.isDeviceLockedOrScreenOff()
+                        if (lockedNow == machine.isScreenLocked || now - lastLockReconcileAtMs < 10_000L) {
+                            null
+                        } else {
+                            lastLockReconcileAtMs = now
+                            lockedNow
+                        }
                     }
-                }
-                if (reconcileToLocked == null) {
-                    SyncStatusBridge.update(
-                        isOnline = isOnline(),
-                        lastLocalUpdateAtMs = now,
-                    )
-                } else if (reconcileToLocked) {
-                    handleScreenOff(now)
-                } else {
-                    handleUnlock(now)
+                    if (reconcileToLocked == null) {
+                        // Connectivity only: never bumps lastLocalUpdateAtMs, so a
+                        // dead cadence still looks stale instead of "just now".
+                        SyncStatusBridge.update(isOnline = isOnline())
+                    } else if (reconcileToLocked) {
+                        handleScreenOff(now)
+                    } else {
+                        handleUnlock(now)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Log.w(TAG, "Self-tick error; continuing", t)
                 }
             }
         }
@@ -1068,6 +1077,7 @@ class FocusSyncService : Service() {
         private const val NOTIFICATION_ID = 4041
         private const val WATCHDOG_INTERVAL_MS = 15_000L
         private const val SELF_TICK_MS = 5_000L
+        private const val LOCKED_SELF_TICK_MS = 30_000L
         private const val STALE_THRESHOLD_MS = 30_000L
         private const val WAKE_LOCK_MS = 10_000L
         private const val PUSH_TIMEOUT_MS = 7_500L
