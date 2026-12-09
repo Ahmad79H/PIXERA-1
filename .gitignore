@@ -26,3 +26,7 @@ android/key.properties
 
 # Local build artifacts
 Pixora-*-release.apk
+
+# Preview/development server logs
+server.log
+*.log
