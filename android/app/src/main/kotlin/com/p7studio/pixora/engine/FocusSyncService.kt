@@ -669,11 +669,7 @@ class FocusSyncService : Service() {
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 publishConnectivity()
-                val queued = pendingPush
-                if (queued != null) {
-                    pendingPush = null
-                    scope.launch { executePreparedPush(queued) }
-                }
+                flushPendingPush()
             }
 
             override fun onLost(network: Network) {
@@ -682,6 +678,9 @@ class FocusSyncService : Service() {
 
             override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
                 publishConnectivity()
+                // onAvailable can fire before the network is validated; flush
+                // again once it actually has internet.
+                if (isOnline()) flushPendingPush()
             }
         }
         val request = NetworkRequest.Builder()
@@ -689,6 +688,13 @@ class FocusSyncService : Service() {
             .build()
         runCatching { cm.registerNetworkCallback(request, callback) }
         networkCallback = callback
+    }
+
+    /** Sends the single retained offline payload, if any. */
+    private fun flushPendingPush() {
+        val queued = pendingPush ?: return
+        pendingPush = null
+        scope.launch { executePreparedPush(queued) }
     }
 
     private inline fun <T> withWakeLockIf(needed: Boolean, block: () -> T): T {

@@ -21,18 +21,16 @@ JDK 17, minSdk 24, targetSdk 35, version `6.0.0+6`.
 
 ### Notes on running the Kotlin tests in a constrained sandbox
 
-`android/gradle.properties` requests `-Xmx8G -XX:MaxMetaspaceSize=4G`, which is larger than
-the 8 GB container total and made the Gradle daemon get OOM-killed (`dmesg` confirms
-`Out of memory: Killed process (java)`). The tests pass with a smaller heap:
+`android/gradle.properties` is tuned for small containers (`-Xmx2200m -XX:MaxMetaspaceSize=700m`);
+the earlier 8 GB heap request made the Gradle daemon get OOM-killed in an 8 GB sandbox. The
+plain command is now:
 
 ```bash
 cd android
-JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest --no-daemon \
-  -Dorg.gradle.jvmargs="-Xmx2200m -XX:MaxMetaspaceSize=700m" \
-  -Dkotlin.daemon.jvm.options="-Xmx512m" --max-workers=2
+JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew :app:testDebugUnitTest --no-daemon
 ```
 
-`JAVA_HOME` matters too: with the default Java 21 JRE on PATH, Gradle fails with
+`JAVA_HOME` matters: with the default Java 21 JRE on PATH, Gradle fails with
 `Toolchain installation '/usr/lib/jvm/java-21-openjdk-amd64' does not provide the required
 capabilities: [JAVA_COMPILER]`.
 
