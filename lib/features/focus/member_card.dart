@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../../core/models/telemetry.dart';
@@ -27,8 +29,6 @@ class MemberCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final payload = live;
-    final age = updatedAt == null ? null : DateTime.now().difference(updatedAt!);
-    final stale = age != null && age.inSeconds > 60;
 
     final String stateLabel;
     final Color stateColor;
@@ -106,11 +106,7 @@ class MemberCard extends StatelessWidget {
                 style: TextStyle(fontSize: 12, color: palette.inkSoft),
               ),
               const Spacer(),
-              if (age != null)
-                Text(
-                  stale ? 'Stale · ${Fmt.relative(age)}' : Fmt.relative(age),
-                  style: TextStyle(fontSize: 11, color: stale ? palette.warning : palette.inkSoft),
-                ),
+              _AgeLabel(updatedAt: updatedAt),
             ],
           ),
           if (onToggleSync != null) ...<Widget>[
@@ -129,6 +125,52 @@ class MemberCard extends StatelessWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// Relative age that refreshes every second, so a stalled partner is visible
+/// immediately instead of freezing at the last Firestore snapshot.
+class _AgeLabel extends StatefulWidget {
+  const _AgeLabel({
+    required this.updatedAt,
+    this.staleAfter = const Duration(seconds: 60),
+  });
+
+  final DateTime? updatedAt;
+  final Duration staleAfter;
+
+  @override
+  State<_AgeLabel> createState() => _AgeLabelState();
+}
+
+class _AgeLabelState extends State<_AgeLabel> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final at = widget.updatedAt;
+    if (at == null) return const SizedBox.shrink();
+    final palette = context.palette;
+    final age = DateTime.now().difference(at);
+    final stale = age > widget.staleAfter;
+    return Text(
+      stale ? 'Stale · ${Fmt.relative(age)}' : Fmt.relative(age),
+      style: TextStyle(fontSize: 11, color: stale ? palette.warning : palette.inkSoft),
     );
   }
 }

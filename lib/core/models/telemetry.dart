@@ -141,6 +141,7 @@ class SyncStatus {
     this.screenTime24hMs = 0,
     this.lastSyncedAtMs = 0,
     this.lastLocalUpdateAtMs = 0,
+    this.isOnline = true,
   });
 
   final bool isServiceRunning;
@@ -155,6 +156,7 @@ class SyncStatus {
   final int screenTime24hMs;
   final int lastSyncedAtMs;
   final int lastLocalUpdateAtMs;
+  final bool isOnline;
 
   static const SyncStatus idle = SyncStatus();
 
@@ -190,14 +192,17 @@ class SyncStatus {
       screenTime24hMs: asInt('screenTime24hMs', 0),
       lastSyncedAtMs: asInt('lastSyncedAtMs', 0),
       lastLocalUpdateAtMs: asInt('lastLocalUpdateAtMs', 0),
+      isOnline: asBool('isOnline', true),
     );
   }
 
   /// Human readable state used by the dashboard status hero.
   String get stateLabel {
+    if (!isServiceRunning) return 'Stopped';
+    if (!isOnline) return 'Offline';
     if (isScreenLocked && isInCall) return 'On Call';
     if (isScreenLocked) return 'Locked';
     if (!isSyncEnabled) return 'Paused';
-    return 'Unlocked';
+    return 'Live';
   }
 }

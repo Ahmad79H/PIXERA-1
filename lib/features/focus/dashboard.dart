@@ -61,6 +61,28 @@ class _DashboardState extends ConsumerState<Dashboard> {
 
     final partnerLive = hasPartner ? telemetry.live[partnerUid] : null;
     final myLive = auth.uid == null ? null : telemetry.live[auth.uid!];
+    final selfDocAt = auth.uid == null ? null : telemetry.liveUpdatedAt[auth.uid!];
+    final localAtMs = status.lastLocalUpdateAtMs;
+
+    // The native engine is the source of truth for THIS device. Firestore's
+    // self document can lag (or say "locked" from an earlier screen-off push),
+    // so prefer the live local snapshot whenever the service is running.
+    final useLocalSelf = status.isServiceRunning && localAtMs > 0;
+    final selfLive = useLocalSelf
+        ? LiveTelemetryPayload(
+            packageName: status.currentPackage,
+            appLabel: status.currentAppLabel,
+            appOpenedAtMs: status.appOpenedAtMs,
+            isScreenLocked: status.isScreenLocked,
+            isInCall: status.isInCall,
+            syncPaused: !status.isSyncEnabled,
+            batteryPercent: status.batteryPercent,
+            isCharging: status.isCharging,
+            screenTime24hMs: status.screenTime24hMs,
+            updatedAtMs: localAtMs,
+          )
+        : myLive;
+    final selfAt = useLocalSelf ? DateTime.fromMillisecondsSinceEpoch(localAtMs) : selfDocAt;
     final partnerUsage = hasPartner ? telemetry.usage[partnerUid] : null;
     final myUsage = auth.uid == null ? null : telemetry.usage[auth.uid!];
 
@@ -128,7 +150,13 @@ class _DashboardState extends ConsumerState<Dashboard> {
                   const SizedBox(width: 8),
                   StatusPill(
                     label: status.stateLabel,
-                    color: palette.accent,
+                    color: status.isOnline ? palette.accent : palette.warning,
+                    dense: true,
+                  ),
+                  const SizedBox(width: 8),
+                  StatusPill(
+                    label: status.isOnline ? 'Online' : 'Offline',
+                    color: status.isOnline ? palette.positive : palette.warning,
                     dense: true,
                   ),
                   const Spacer(),
@@ -142,6 +170,14 @@ class _DashboardState extends ConsumerState<Dashboard> {
                     child: const Text('24h'),
                   ),
                 ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                syncHealthLabel(status),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: status.isOnline ? palette.inkSoft : palette.warning,
+                ),
               ),
             ],
           ),
@@ -175,8 +211,8 @@ class _DashboardState extends ConsumerState<Dashboard> {
         if (auth.uid != null)
           MemberCard(
             title: auth.displayName ?? 'You',
-            live: myLive,
-            updatedAt: telemetry.liveUpdatedAt[auth.uid!],
+            live: selfLive,
+            updatedAt: selfAt,
             syncEnabled: controlFor(auth.uid!),
             onToggleSync: (value) => toggle(auth.uid!, value),
           ),
@@ -224,4 +260,17 @@ class _DashboardState extends ConsumerState<Dashboard> {
       ],
     );
   }
+}
+
+/// One-line sync health for the room header. Never claims a sync that did not
+/// happen: the remote timestamp only moves after a confirmed Firestore write.
+String syncHealthLabel(SyncStatus status) {
+  if (!status.isServiceRunning) return 'Sync engine stopped';
+  if (!status.isOnline) return 'Offline - ticks are queued until the connection returns';
+  if (status.lastSyncedAtMs <= 0) return 'Waiting for the first confirmed sync…';
+  final age = DateTime.now().difference(
+    DateTime.fromMillisecondsSinceEpoch(status.lastSyncedAtMs),
+  );
+  if (age.inSeconds > 30) return 'Sync stalled - last confirmed ${Fmt.relative(age)}';
+  return 'Last confirmed sync: ${Fmt.relative(age)}';
 }

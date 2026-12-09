@@ -1,0 +1,54 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pixora/core/models/telemetry.dart';
+
+void main() {
+  group('SyncStatus', () {
+    test('fromMap parses online, lock and heartbeat fields', () {
+      final status = SyncStatus.fromMap(<String, Object?>{
+        'isServiceRunning': true,
+        'isOnline': false,
+        'isScreenLocked': true,
+        'isInCall': false,
+        'isSyncEnabled': true,
+        'lastSyncedAtMs': 1234,
+        'lastLocalUpdateAtMs': 5678,
+      });
+
+      expect(status.isServiceRunning, isTrue);
+      expect(status.isOnline, isFalse);
+      expect(status.isScreenLocked, isTrue);
+      expect(status.lastSyncedAtMs, 1234);
+      expect(status.lastLocalUpdateAtMs, 5678);
+    });
+
+    test('missing isOnline defaults to true for older native snapshots', () {
+      final status = SyncStatus.fromMap(<String, Object?>{'isServiceRunning': true});
+      expect(status.isOnline, isTrue);
+    });
+
+    test('stateLabel prioritizes stopped, offline, call, locked, paused, live', () {
+      expect(SyncStatus.idle.stateLabel, 'Stopped');
+      expect(
+        const SyncStatus(isServiceRunning: true, isOnline: false, isScreenLocked: true).stateLabel,
+        'Offline',
+      );
+      expect(
+        const SyncStatus(isServiceRunning: true, isScreenLocked: true, isInCall: true).stateLabel,
+        'On Call',
+      );
+      expect(
+        const SyncStatus(isServiceRunning: true, isScreenLocked: true).stateLabel,
+        'Locked',
+      );
+      expect(
+        const SyncStatus(isServiceRunning: true, isSyncEnabled: false).stateLabel,
+        'Paused',
+      );
+      expect(const SyncStatus(isServiceRunning: true).stateLabel, 'Live');
+    });
+
+    test('a stopped service is never reported as locked', () {
+      expect(const SyncStatus(isScreenLocked: true).stateLabel, 'Stopped');
+    });
+  });
+}

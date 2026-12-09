@@ -92,9 +92,10 @@ class SyncWatchdogReceiver : BroadcastReceiver() {
             val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(10_000L)
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                    // Non-waking: this watchdog must never light up a sleeping device.
+                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME, triggerAt, pending)
                 } else {
-                    alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pending)
+                    alarmManager.set(AlarmManager.ELAPSED_REALTIME, triggerAt, pending)
                 }
             }
         }

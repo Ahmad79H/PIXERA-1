@@ -22,6 +22,7 @@ object SyncStatusBridge {
         "screenTime24hMs" to 0L,
         "lastSyncedAtMs" to 0L,
         "lastLocalUpdateAtMs" to 0L,
+        "isOnline" to true,
     )
 
     private val listeners = mutableSetOf<(Map<String, Any?>) -> Unit>()
@@ -49,6 +50,7 @@ object SyncStatusBridge {
         screenTime24hMs: Long? = null,
         lastSyncedAtMs: Long? = null,
         lastLocalUpdateAtMs: Long? = null,
+        isOnline: Boolean? = null,
     ) {
         val next = LinkedHashMap(snapshot)
         running?.let { next["isServiceRunning"] = it }
@@ -63,6 +65,7 @@ object SyncStatusBridge {
         screenTime24hMs?.let { next["screenTime24hMs"] = it }
         lastSyncedAtMs?.let { next["lastSyncedAtMs"] = it }
         lastLocalUpdateAtMs?.let { next["lastLocalUpdateAtMs"] = it }
+        isOnline?.let { next["isOnline"] = it }
         if (next == snapshot) return
         snapshot = next
         val copy = synchronized(listeners) { listeners.toList() }

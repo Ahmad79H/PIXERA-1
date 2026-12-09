@@ -82,6 +82,8 @@ class FocusSyncService : Service() {
     private var watchdogJob: Job? = null
     private var connectivityJob: Job? = null
     private var authObserverJob: Job? = null
+    private var selfTickJob: Job? = null
+    @Volatile private var lastLockReconcileAtMs: Long = 0L
 
     private var screenReceiverRegistered = false
     private var audioManager: AudioManager? = null
@@ -227,6 +229,8 @@ class FocusSyncService : Service() {
             }
         }
 
+        if (initialized) startSelfTickLoop()
+
         // Observers must be started regardless of lock state.
         prefs.uid?.let { uid ->
             observeRoom(activeRoomCode ?: return@let, uid)
@@ -364,9 +368,19 @@ class FocusSyncService : Service() {
     private fun scheduleUnlockRecheck() {
         unlockRecheckJob?.cancel()
         unlockRecheckJob = scope.launch {
-            delay(1_500L)
-            if (!isActive || !machine.isScreenLocked) return@launch
-            if (!tracker.isDeviceLockedOrScreenOff()) handleUnlock(System.currentTimeMillis())
+            // Bounded poll: the keyguard can be dismissed late (swipe-only lock)
+            // without any broadcast reaching the service. Keep checking for a
+            // minute while the screen is interactive. The 5s self-tick loop is
+            // the second safety net after that.
+            repeat(40) {
+                delay(1_500L)
+                if (!isActive || !machine.isScreenLocked) return@launch
+                if (!tracker.isScreenInteractive()) return@launch
+                if (!tracker.isDeviceLockedOrScreenOff()) {
+                    handleUnlock(System.currentTimeMillis())
+                    return@launch
+                }
+            }
         }
     }
 
@@ -651,11 +665,20 @@ class FocusSyncService : Service() {
         val cm = connectivityManager ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
+                publishConnectivity()
                 val queued = pendingPush
                 if (queued != null) {
                     pendingPush = null
                     scope.launch { executePreparedPush(queued) }
                 }
+            }
+
+            override fun onLost(network: Network) {
+                publishConnectivity()
+            }
+
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                publishConnectivity()
             }
         }
         val request = NetworkRequest.Builder()
@@ -713,7 +736,57 @@ class FocusSyncService : Service() {
             screenTime24hMs = machine.screenTime24hMs,
             lastLocalUpdateAtMs = maxOf(now, System.currentTimeMillis()),
             lastSyncedAtMs = lastPushCompletedAtMs,
+            isOnline = isOnline(),
         )
+    }
+
+    /** Mirrors ConnectivityManager state into the Flutter status stream. */
+    private fun publishConnectivity() {
+        SyncStatusBridge.update(
+            isOnline = isOnline(),
+            lastLocalUpdateAtMs = System.currentTimeMillis(),
+        )
+    }
+
+    /**
+     * Local self-tick, every 5s while the engine is alive:
+     *  - keeps the UI's local heartbeat fresh so it can show "Live" instead of
+     *    a frozen timestamp;
+     *  - self-heals lock/unlock detection when a system broadcast is missed
+     *    (the reported "screen on but shows locked" bug);
+     *  - never fakes a remote sync: lastSyncedAtMs still only moves on a real
+     *    successful Firestore write.
+     */
+    private fun startSelfTickLoop() {
+        if (selfTickJob?.isActive == true) return
+        selfTickJob = scope.launch {
+            while (isActive && !explicitlyStopped) {
+                delay(SELF_TICK_MS)
+                if (!isActive || explicitlyStopped || !initialized) break
+                val now = System.currentTimeMillis()
+                // Decide under the same mutex the writers use, so the lock
+                // state read is fresh; run the handler outside it.
+                val reconcileToLocked: Boolean? = stateMutex.withLock {
+                    val lockedNow = tracker.isDeviceLockedOrScreenOff()
+                    if (lockedNow == machine.isScreenLocked || now - lastLockReconcileAtMs < 10_000L) {
+                        null
+                    } else {
+                        lastLockReconcileAtMs = now
+                        lockedNow
+                    }
+                }
+                if (reconcileToLocked == null) {
+                    SyncStatusBridge.update(
+                        isOnline = isOnline(),
+                        lastLocalUpdateAtMs = now,
+                    )
+                } else if (reconcileToLocked) {
+                    handleScreenOff(now)
+                } else {
+                    handleUnlock(now)
+                }
+            }
+        }
     }
 
     // ------------------------------------------------------------- observers
@@ -917,6 +990,7 @@ class FocusSyncService : Service() {
         callMonitorJob?.cancel(); callMonitorJob = null
         cadenceJob?.cancel(); cadenceJob = null
         watchdogJob?.cancel(); watchdogJob = null
+        selfTickJob?.cancel(); selfTickJob = null
         roomObserverJob?.cancel(); roomObserverJob = null
         controlObserverJob?.cancel(); controlObserverJob = null
         releaseObserverJob?.cancel(); releaseObserverJob = null
@@ -961,6 +1035,7 @@ class FocusSyncService : Service() {
         networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
         networkCallback = null
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        selfTickJob?.cancel(); selfTickJob = null
         scope.cancel()
         initialized = false
         SyncStatusBridge.update(running = false)
@@ -992,6 +1067,7 @@ class FocusSyncService : Service() {
         private const val CHANNEL_ID = "pixora_focus_sync"
         private const val NOTIFICATION_ID = 4041
         private const val WATCHDOG_INTERVAL_MS = 15_000L
+        private const val SELF_TICK_MS = 5_000L
         private const val STALE_THRESHOLD_MS = 30_000L
         private const val WAKE_LOCK_MS = 10_000L
         private const val PUSH_TIMEOUT_MS = 7_500L
