@@ -106,7 +106,14 @@ class MemberCard extends StatelessWidget {
                 style: TextStyle(fontSize: 12, color: palette.inkSoft),
               ),
               const Spacer(),
-              _AgeLabel(updatedAt: updatedAt),
+              _AgeLabel(
+                updatedAt: updatedAt,
+                // A locked partner is expected to be silent (zero-wakeup by
+                // design); do not paint that as a fault for the first day.
+                staleAfter: payload?.isScreenLocked == true
+                    ? const Duration(hours: 24)
+                    : const Duration(seconds: 60),
+              ),
             ],
           ),
           if (onToggleSync != null) ...<Widget>[
