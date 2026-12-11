@@ -96,12 +96,33 @@ class SyncPrefs(context: Context) {
             }.apply()
         }
 
+    /** Slow "still locked, still alive" beacon while the screen is off. On by default. */
+    var presencePingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PRESENCE_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_PRESENCE_ENABLED, value).apply()
+
+    /** Rung of the presence ladder since the last lock. */
+    var presenceAttempt: Int
+        get() = prefs.getInt(KEY_PRESENCE_ATTEMPT, 0)
+        set(value) = prefs.edit().putInt(KEY_PRESENCE_ATTEMPT, value).apply()
+
+    var lastPresenceAtMs: Long
+        get() = prefs.getLong(KEY_LAST_PRESENCE, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_PRESENCE, value).apply()
+
+    /** Last known 24h screen time so a presence ping never publishes 0. */
+    var lastScreenTime24hMs: Long
+        get() = prefs.getLong(KEY_LAST_SCREEN_TIME, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_SCREEN_TIME, value).apply()
+
     fun clearSession() {
         prefs.edit()
             .remove(KEY_ROOM_CODE)
             .remove(KEY_PASSWORD)
             .remove(KEY_UID)
             .remove(KEY_USAGE_JSON)
+            .remove(KEY_PRESENCE_ATTEMPT)
+            .remove(KEY_LAST_SCREEN_TIME)
             .putBoolean(KEY_SYNC_ENABLED, true)
             .apply()
     }
@@ -121,5 +142,9 @@ class SyncPrefs(context: Context) {
         private const val KEY_DOWNLOAD_URL = "release_download_url"
         private const val KEY_USAGE_JSON = "cached_usage_json"
         private const val KEY_PENDING_LEAVE = "pending_leave_room_code"
+        private const val KEY_PRESENCE_ENABLED = "presence_ping_enabled"
+        private const val KEY_PRESENCE_ATTEMPT = "presence_attempt"
+        private const val KEY_LAST_PRESENCE = "last_presence_at_ms"
+        private const val KEY_LAST_SCREEN_TIME = "last_screen_time_24h_ms"
     }
 }

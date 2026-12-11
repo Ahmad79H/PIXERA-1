@@ -213,7 +213,9 @@ class FocusSyncService : Service() {
 
             if (tracker.isDeviceLockedOrScreenOff()) {
                 machine.onScreenOff(now, isInCall = inCall)
+                prefs.lastScreenTime24hMs = machine.screenTime24hMs
                 SyncWatchdogReceiver.cancel(applicationContext)
+                PresenceAlarmReceiver.scheduleForLock(applicationContext)
                 if (inCall || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) startCallMonitor(burstCheck = !inCall)
                 if (tracker.isScreenInteractive()) scheduleUnlockRecheck()
                 publishStatus(now)
@@ -303,6 +305,7 @@ class FocusSyncService : Service() {
         cadenceJob?.cancel(); cadenceJob = null
         watchdogJob?.cancel(); watchdogJob = null
         SyncWatchdogReceiver.cancel(applicationContext)
+        PresenceAlarmReceiver.scheduleForLock(applicationContext)
 
         scope.launch {
             withContext(NonCancellable) {
@@ -312,6 +315,7 @@ class FocusSyncService : Service() {
                     if (lockEpoch != epoch) return@withLock null
                     val inCall = tracker.isDeviceInCall()
                     val payload = machine.onScreenOff(now, inCall)
+                    prefs.lastScreenTime24hMs = machine.screenTime24hMs
                     publishStatus(now)
                     if (inCall || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                         startCallMonitor(burstCheck = !inCall)
@@ -331,6 +335,7 @@ class FocusSyncService : Service() {
         callMonitorJob?.cancel(); callMonitorJob = null
         consecutiveFailures = 0
         pendingUnlockFlush = true
+        PresenceAlarmReceiver.cancel(applicationContext)
 
         scope.launch {
             val first = stateMutex.withLock {
@@ -482,9 +487,11 @@ class FocusSyncService : Service() {
                             val now = System.currentTimeMillis()
                             refreshDeviceStats(now)
                             val payload = machine.onScreenOff(now, tracker.isDeviceInCall())
+                            prefs.lastScreenTime24hMs = machine.screenTime24hMs
                             publishStatus(now)
                             startCallMonitor(burstCheck = true)
                             SyncWatchdogReceiver.cancel(applicationContext)
+                            PresenceAlarmReceiver.scheduleForLock(applicationContext)
                             exitLoop = true
                             return@withLock preparePush(payload, PublishPlan(true, true))
                         }
@@ -1011,6 +1018,7 @@ class FocusSyncService : Service() {
         releaseObserverJob?.cancel(); releaseObserverJob = null
         blockObserverJob?.cancel(); blockObserverJob = null
         SyncWatchdogReceiver.cancel(applicationContext)
+        PresenceAlarmReceiver.cancel(applicationContext)
         SyncKeepAliveWorker.cancelAll(applicationContext)
         SyncStatusBridge.update(running = false)
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }

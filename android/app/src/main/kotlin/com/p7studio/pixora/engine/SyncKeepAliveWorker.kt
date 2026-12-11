@@ -36,7 +36,9 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
 
         val tracker = UsageTelemetryTracker(applicationContext)
         if (tracker.isDeviceLockedOrScreenOff()) {
-            // Never spin up an FGS while the screen is off.
+            // Never spin up an FGS while the screen is off. Re-arm the slow
+            // presence ladder instead (it may have been lost with the process).
+            PresenceAlarmReceiver.ensureScheduled(applicationContext)
             return Result.success()
         }
 

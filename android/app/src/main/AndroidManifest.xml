@@ -57,6 +57,10 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".engine.PresenceAlarmReceiver"
+            android:exported="false" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
