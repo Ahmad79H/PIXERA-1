@@ -21,16 +21,21 @@ object PresencePinger {
 
     /**
      * Backoff ladder while locked. Attempt 0 is the first ping after locking.
-     * The tail tightens to 30 min after ~7.5h to cover the wake-up window.
-     * Charging ignores the ladder (no battery concern).
+     *
+     * The first rungs are deliberately short (5/10/15 min): the previous
+     * ladder jumped straight to 30 minutes, so a phone locked for half an
+     * hour legitimately showed "Locked · 29m ago" as its freshest state —
+     * inside the owner's acceptance window. Long rungs still protect the
+     * battery overnight; charging keeps the dense 5-minute cadence.
      */
     fun nextDelayMs(attempt: Int, isCharging: Boolean): Long {
-        if (isCharging) return 15 * MINUTE_MS
+        if (isCharging) return 5 * MINUTE_MS
         return when (attempt.coerceAtLeast(0)) {
-            0 -> 30 * MINUTE_MS
-            1 -> 60 * MINUTE_MS
-            2, 3, 4 -> 120 * MINUTE_MS
-            else -> 30 * MINUTE_MS
+            0 -> 5 * MINUTE_MS
+            1 -> 10 * MINUTE_MS
+            2, 3, 4 -> 15 * MINUTE_MS
+            5 -> 30 * MINUTE_MS
+            else -> 60 * MINUTE_MS
         }
     }
 

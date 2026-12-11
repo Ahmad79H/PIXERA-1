@@ -7,6 +7,7 @@ import '../../core/models/telemetry.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/components/material_kit.dart';
 import '../../providers.dart';
+import '../../services/sync_supervisor.dart';
 import 'focus_controller.dart';
 import 'member_card.dart';
 import 'screen_time_sheet.dart';
@@ -21,6 +22,43 @@ class Dashboard extends ConsumerStatefulWidget {
 
 class _DashboardState extends ConsumerState<Dashboard> {
   int _recentTab = 0;
+  bool _resuming = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Dashboard open: one idempotent reconcile so a dead engine restarts
+    // without disconnecting/rejoining.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(syncSupervisorProvider).reconcile(force: true);
+    });
+  }
+
+  Future<void> _resumeSync() async {
+    if (_resuming) return;
+    setState(() => _resuming = true);
+    try {
+      final outcome =
+          await ref.read(syncSupervisorProvider).reconcile(force: true);
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      if (outcome.engineRunning) {
+        messenger.showSnackBar(
+          const SnackBar(content: Text('Sync resumed')),
+        );
+      } else {
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Could not resume. Check Usage access and battery settings, then try again.',
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _resuming = false);
+    }
+  }
 
   Future<void> _disconnect() async {
     final confirmed = await showDialog<bool>(
@@ -180,8 +218,10 @@ class _DashboardState extends ConsumerState<Dashboard> {
                         ),
                         StatusPill(
                           label: status.stateLabel,
-                          color: status.isOnline
-                              ? palette.accent
+                          color: status.isServiceRunning
+                              ? (status.isOnline
+                                  ? palette.accent
+                                  : palette.warning)
                               : palette.warning,
                           dense: true,
                         ),
@@ -218,7 +258,39 @@ class _DashboardState extends ConsumerState<Dashboard> {
             ],
           ),
         ),
-        if (!status.isOnline) ...<Widget>[
+        if (!status.isServiceRunning) ...<Widget>[
+          const SizedBox(height: 12),
+          GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(Icons.power_settings_new_rounded,
+                        color: palette.warning),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        'Sync engine stopped on this phone. Nothing new is being shared. Your room is intact — resume to continue without rejoining.',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.5,
+                          color: palette.ink,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                PrimaryButton(
+                  label: _resuming ? 'Resuming…' : 'Resume sync',
+                  icon: Icons.play_arrow_rounded,
+                  onPressed: _resuming ? null : _resumeSync,
+                ),
+              ],
+            ),
+          ),
+        ] else if (!status.isOnline) ...<Widget>[
           const SizedBox(height: 12),
           GlassCard(
             child: Row(

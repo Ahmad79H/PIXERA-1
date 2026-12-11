@@ -43,6 +43,7 @@ class SyncMethodChannel(private val context: Context) :
     override fun onMethodCall(call: io.flutter.plugin.common.MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "start" -> result.success(handleStart(call))
+            "recover" -> result.success(FocusSyncService.recover(context))
             "stop" -> result.success(handleStop())
             "setSyncEnabled" -> {
                 val enabled = call.argument<Boolean>("enabled") ?: true
@@ -50,6 +51,14 @@ class SyncMethodChannel(private val context: Context) :
             }
             "getStatus" -> result.success(
                 SyncStatusBridge.snapshot() + mapOf(
+                    // Authoritative room binding: SyncStatusBridge is in-process,
+                    // so after a process kill it reports defaults while the FGS
+                    // may really be alive. The persisted native room is the
+                    // source of truth; the running flag is bridged from the
+                    // process that owns the service, so a fresh UI process sees
+                    // false until it reconciles — which is exactly the signal the
+                    // Dart supervisor uses to recover/resume.
+                    "roomCode" to SyncPrefs(context).roomCode.orEmpty(),
                     "presencePingEnabled" to SyncPrefs(context).presencePingEnabled,
                     "lastPresenceAtMs" to SyncPrefs(context).lastPresenceAtMs.let { at ->
                         if (at > 0) at else SyncStatusBridge.snapshot()["lastSyncedAtMs"]

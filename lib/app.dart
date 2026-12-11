@@ -33,6 +33,10 @@ class _PixoraAppState extends ConsumerState<PixoraApp> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // Arm the reconcile sentinel for the whole app lifetime: it resumes the
+    // native engine after session load, auth, resumed lifecycle and any
+    // stopped status snapshot (the swipe-away stale-room fix).
+    ref.read(syncSupervisorWatchProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowPopup());
   }
 

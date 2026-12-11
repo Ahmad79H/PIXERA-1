@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/colors.dart';
 import '../../providers.dart';
+import '../../services/sync_supervisor.dart';
 import '../auth/auth_gate.dart';
 import 'dashboard.dart';
 import 'permission_gate.dart';
@@ -16,8 +17,33 @@ class FocusScreen extends ConsumerStatefulWidget {
   ConsumerState<FocusScreen> createState() => _FocusScreenState();
 }
 
-class _FocusScreenState extends ConsumerState<FocusScreen> {
+class _FocusScreenState extends ConsumerState<FocusScreen>
+    with WidgetsBindingObserver {
   bool _gatePassed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Reopening the room must resume live sync within seconds even when the
+    // engine died with the process: one idempotent reconcile on open.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(syncSupervisorProvider).reconcile(force: true);
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(syncSupervisorProvider).reconcile(force: true);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {

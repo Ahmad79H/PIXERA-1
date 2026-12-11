@@ -53,6 +53,19 @@ class SyncService {
     }
   }
 
+  /// Asks the native engine to resume from its own persisted session.
+  /// Idempotent; safe to call while the device is locked (the engine handles
+  /// the locked state itself).
+  Future<bool> recover() async {
+    if (!isPlatformSupported) return false;
+    try {
+      final result = await _method.invokeMethod<bool>('recover');
+      return result ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Stops the service and never leaves a local session behind.
   Future<bool> stop() async {
     if (!isPlatformSupported) return false;

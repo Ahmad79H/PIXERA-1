@@ -10,6 +10,7 @@ object SyncStatusBridge {
     private var snapshot: Map<String, Any?> = defaultSnapshot()
 
     private fun defaultSnapshot(): Map<String, Any?> = linkedMapOf(
+        "roomCode" to "",
         "isServiceRunning" to false,
         "isScreenLocked" to false,
         "isInCall" to false,
@@ -41,6 +42,7 @@ object SyncStatusBridge {
 
     fun update(
         running: Boolean? = null,
+        roomCode: String? = null,
         isScreenLocked: Boolean? = null,
         isInCall: Boolean? = null,
         isSyncEnabled: Boolean? = null,
@@ -58,6 +60,7 @@ object SyncStatusBridge {
         val next = synchronized(snapshotLock) {
             val mutable = LinkedHashMap(snapshot)
             running?.let { mutable["isServiceRunning"] = it }
+            roomCode?.let { mutable["roomCode"] = it }
             isScreenLocked?.let { mutable["isScreenLocked"] = it }
             isInCall?.let { mutable["isInCall"] = it }
             isSyncEnabled?.let { mutable["isSyncEnabled"] = it }

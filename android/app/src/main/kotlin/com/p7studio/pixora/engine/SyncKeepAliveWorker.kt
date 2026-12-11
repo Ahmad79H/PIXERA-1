@@ -42,12 +42,22 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
             return Result.success()
         }
 
+        // Swipe-kill on OEM ROMs can put the app into the background-start
+        // restricted state. A direct startForegroundService call then throws;
+        // an EXPEDITED worker owns a short FGS-start allowance, so retry
+        // through it once before falling back to normal backoff.
         return if (FocusSyncService.recover(applicationContext)) {
             Result.success()
+        } else if (!expeditedRetryQueued) {
+            runCatching { scheduleExpeditedRecovery(applicationContext) }
+            Result.retry()
         } else {
             Result.retry()
         }
     }
+
+    private val expeditedRetryQueued: Boolean
+        get() = inputData.getBoolean(KEY_EXPEDITED_RETRY, false)
 
     private fun runLeaveJob(prefs: SyncPrefs): Result {
         // roomCode/uid come from the work input, with the prefs as a fallback,
@@ -75,6 +85,7 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
         private const val KEY_LEAVE_JOB = "leave_job"
         private const val KEY_LEAVE_ROOM = "leave_room_code"
         private const val KEY_LEAVE_UID = "leave_uid"
+        private const val KEY_EXPEDITED_RETRY = "expedited_retry"
 
         fun schedulePeriodic(context: Context) {
             val request = PeriodicWorkRequestBuilder<SyncKeepAliveWorker>(15, TimeUnit.MINUTES)
@@ -97,6 +108,28 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build(),
                 )
+                .build()
+            runCatching {
+                WorkManager.getInstance(context)
+                    .enqueueUniqueWork(RECOVERY_WORK, ExistingWorkPolicy.REPLACE, request)
+            }
+        }
+
+        /**
+         * Expedited recovery: WorkManager grants a short foreground-service
+         * start allowance to expedited workers even when the app is in the
+         * background-start restricted state (the silent swipe-kill failure).
+         * The expedited flag is dropped under Doze/quota, so the normal
+         * recovery ladder above still runs as the fallback.
+         */
+        fun scheduleExpeditedRecovery(context: Context) {
+            val request = OneTimeWorkRequestBuilder<SyncKeepAliveWorker>()
+                .setInputData(
+                    androidx.work.Data.Builder()
+                        .putBoolean(KEY_EXPEDITED_RETRY, true)
+                        .build(),
+                )
+                .setExpedited(androidx.work.OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             runCatching {
                 WorkManager.getInstance(context)

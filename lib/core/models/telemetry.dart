@@ -134,6 +134,7 @@ class UsageHistoryPayload {
 /// Snapshot reported by the native Kotlin sync service through the EventChannel.
 class SyncStatus {
   const SyncStatus({
+    this.roomCode = '',
     this.isServiceRunning = false,
     this.isScreenLocked = false,
     this.isInCall = false,
@@ -155,6 +156,8 @@ class SyncStatus {
     this.manufacturer = '',
   });
 
+  /// Room the running native engine is bound to ('' when stopped/unknown).
+  final String roomCode;
   final bool isServiceRunning;
   final bool isScreenLocked;
   final bool isInCall;
@@ -201,6 +204,7 @@ class SyncStatus {
     }
 
     return SyncStatus(
+      roomCode: asString('roomCode'),
       isServiceRunning: asBool('isServiceRunning', false),
       isScreenLocked: asBool('isScreenLocked', false),
       isInCall: asBool('isInCall', false),

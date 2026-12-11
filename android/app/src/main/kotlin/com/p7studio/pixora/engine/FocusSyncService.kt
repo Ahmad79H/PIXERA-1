@@ -141,6 +141,11 @@ class FocusSyncService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         // Fix #1: foreground promotion happens before anything else.
         startDiscreetForeground()
+        // Mirror the authoritative persistent room binding into the status
+        // snapshot: after a process kill the bridge is fresh, but the session
+        // survives in prefs. Dart compares this with its own session to decide
+        // recover vs rebind (swipe-kill stale-room fix).
+        SyncStatusBridge.update(roomCode = prefs.roomCode.orEmpty())
 
         when (intent?.action) {
             ACTION_RECOVER_SYNC -> {
@@ -1020,7 +1025,7 @@ class FocusSyncService : Service() {
         SyncWatchdogReceiver.cancel(applicationContext)
         PresenceAlarmReceiver.cancel(applicationContext)
         SyncKeepAliveWorker.cancelAll(applicationContext)
-        SyncStatusBridge.update(running = false)
+        SyncStatusBridge.update(running = false, roomCode = "")
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
     }
@@ -1034,11 +1039,20 @@ class FocusSyncService : Service() {
         stopSelf(startId)
     }
 
-    /** Fix #16: task removal schedules recovery only when not explicitly stopped. */
+    /**
+     * Task removal (swipe away) must NOT lose the room.
+     *  * The session and presence ladder are never cancelled here.
+     *  * Presence is defensively (re)scheduled: it survives even if this
+     *    process dies right after (AlarmManager holds it, not the app).
+     *  * Expedited recovery + periodic worker are queued so the engine
+     *    restarts even when the OEM kills it after the swipe.
+     */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        if (!explicitlyStopped && activeRoomCode != null) {
+        if (!explicitlyStopped && prefs.hasActiveSession) {
+            PresenceAlarmReceiver.ensureScheduled(applicationContext)
             SyncKeepAliveWorker.scheduleImmediateRecovery(applicationContext)
+            SyncKeepAliveWorker.schedulePeriodic(applicationContext)
             if (!tracker.isDeviceLockedOrScreenOff()) {
                 SyncWatchdogReceiver.scheduleNext(applicationContext, 10_000L)
             }
@@ -1062,8 +1076,12 @@ class FocusSyncService : Service() {
         scope.cancel()
         initialized = false
         SyncStatusBridge.update(running = false)
-        if (!explicitlyStopped && activeRoomCode != null) {
+        if (!explicitlyStopped && prefs.hasActiveSession) {
+            // Defensive presence re-arm: the alarm lives in AlarmManager, so
+            // it survives even if the whole process dies right here.
+            PresenceAlarmReceiver.ensureScheduled(applicationContext)
             SyncKeepAliveWorker.scheduleImmediateRecovery(applicationContext)
+            SyncKeepAliveWorker.schedulePeriodic(applicationContext)
             if (!tracker.isDeviceLockedOrScreenOff()) {
                 SyncWatchdogReceiver.scheduleNext(applicationContext, 10_000L)
             }
@@ -1123,9 +1141,10 @@ class FocusSyncService : Service() {
         /** Fix #9: stopService, never ACTION_STOP. */
         fun stop(context: Context) {
             SyncWatchdogReceiver.cancel(context)
+            PresenceAlarmReceiver.cancel(context)
             SyncKeepAliveWorker.cancelAll(context)
             runCatching { context.stopService(Intent(context, FocusSyncService::class.java)) }
-            SyncStatusBridge.update(running = false)
+            SyncStatusBridge.update(running = false, roomCode = "")
         }
 
         private fun dispatch(context: Context, action: String): Boolean {

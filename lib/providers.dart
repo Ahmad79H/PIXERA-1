@@ -8,6 +8,7 @@ import 'core/models/telemetry.dart';
 import 'core/session/room_session_store.dart';
 import 'core/theme/colors.dart';
 import 'services/sync_service.dart';
+import 'services/sync_supervisor.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/library/book_database.dart';
 import 'features/library/library_controller.dart';
@@ -101,6 +102,61 @@ final syncStatusProvider = StreamProvider<SyncStatus>((ref) {
   final service = ref.watch(syncServiceProvider);
   return service.watchStatus();
 });
+
+/// The single reconcile watcher.
+///
+/// A swipe-away kills the Flutter engine; the native FGS usually survives, but
+/// if it did not, nothing used to restart it: reopening the room only showed
+/// the last persisted documents ("stale") forever. This watcher runs for the
+/// whole app lifetime and calls the idempotent [SyncSupervisor.reconcile]:
+///  * when the persisted room session finishes loading (app start),
+///  * when auth becomes available,
+///  * whenever the engine reports itself stopped while a session exists,
+///  * on every app resume.
+/// It never starts anything when no session exists; Disconnect stays the only
+/// destructive path.
+final syncSupervisorWatchProvider = Provider<void>((ref) {
+  void reconcile({bool force = false}) {
+    // Fire-and-forget: reconcile() swallows platform errors and coalesces.
+    ref.read(syncSupervisorProvider).reconcile(force: force);
+  }
+
+  final lifecycle = _ReconcileLifecycleObserver(() => reconcile(force: true));
+  WidgetsBinding.instance.addObserver(lifecycle);
+  ref.onDispose(() => WidgetsBinding.instance.removeObserver(lifecycle));
+
+  // App start after session load / session or auth changes.
+  ref.listen<RoomSession?>(roomSessionProvider, (previous, next) {
+    if (next != null) reconcile(force: true);
+  });
+  ref.listen(authControllerProvider, (previous, next) {
+    if (next.uid != null && previous?.uid != next.uid) reconcile(force: true);
+  });
+
+  // Any status snapshot showing a stopped engine triggers a reconcile (the
+  // supervisor itself throttles recover attempts).
+  ref.listen<AsyncValue<SyncStatus>>(syncStatusProvider, (previous, next) {
+    final status = next.valueOrNull;
+    final session = ref.read(roomSessionProvider);
+    if (session != null && status != null && !status.isServiceRunning) {
+      reconcile();
+    }
+  });
+
+  // Run once immediately for the already-loaded session case.
+  reconcile(force: true);
+});
+
+class _ReconcileLifecycleObserver with WidgetsBindingObserver {
+  _ReconcileLifecycleObserver(this.onResume);
+
+  final void Function() onResume;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) onResume();
+  }
+}
 
 /// Profile of the signed-in user.
 final profileProvider = StreamProvider.autoDispose<Object?>((ref) {
