@@ -48,7 +48,26 @@ class SyncMethodChannel(private val context: Context) :
                 val enabled = call.argument<Boolean>("enabled") ?: true
                 result.success(handleSetSyncEnabled(enabled))
             }
-            "getStatus" -> result.success(SyncStatusBridge.snapshot())
+            "getStatus" -> result.success(
+                SyncStatusBridge.snapshot() + mapOf(
+                    "presencePingEnabled" to SyncPrefs(context).presencePingEnabled,
+                    "lastPresenceAtMs" to SyncPrefs(context).lastPresenceAtMs.let { at ->
+                        if (at > 0) at else SyncStatusBridge.snapshot()["lastSyncedAtMs"]
+                    },
+                    "isBatteryOptimizationIgnored" to PermissionHelper.isBatteryOptimizationIgnored(context),
+                    "areNotificationsEnabled" to PermissionHelper.areNotificationsEnabled(context),
+                    "manufacturer" to android.os.Build.MANUFACTURER.orEmpty(),
+                ),
+            )
+            "setPresencePingEnabled" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                SyncPrefs(context).presencePingEnabled = enabled
+                if (enabled) PresenceAlarmReceiver.scheduleForLock(context)
+                else PresenceAlarmReceiver.cancel(context)
+                result.success(true)
+            }
+            "requestNotificationPermission" ->
+                result.success(PermissionHelper.requestNotificationPermission())
             "openUsageAccessSettings" -> {
                 PermissionHelper.openUsageAccessSettings(context)
                 result.success(null)

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 
 import '../core/models/telemetry.dart';
 
@@ -13,8 +14,8 @@ import '../core/models/telemetry.dart';
 ///   * EventChannel  com.pixora/sync/status → live service snapshot stream
 class SyncService {
   SyncService({MethodChannel? methodChannel, EventChannel? eventChannel})
-      : _method = methodChannel ?? const MethodChannel(methodChannelName),
-        _events = eventChannel ?? const EventChannel(eventChannelName);
+    : _method = methodChannel ?? const MethodChannel(methodChannelName),
+      _events = eventChannel ?? const EventChannel(eventChannelName);
 
   static const String methodChannelName = 'com.pixora/sync';
   static const String eventChannelName = 'com.pixora/sync/status';
@@ -25,7 +26,8 @@ class SyncService {
   Stream<SyncStatus>? _statusStream;
 
   /// Only Android hosts the native engine. Web previews report a stub status.
-  bool get isPlatformSupported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool get isPlatformSupported =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
   /// Starts the service. [consent] must be true (the gate guarantees it).
   Future<bool> start({
@@ -37,13 +39,14 @@ class SyncService {
   }) async {
     if (!isPlatformSupported) return false;
     try {
-      final result = await _method.invokeMethod<bool>('start', <String, Object?>{
-        'roomCode': roomCode,
-        'password': password,
-        'uid': uid,
-        'syncEnabled': syncEnabled,
-        'consent': consent,
-      });
+      final result = await _method
+          .invokeMethod<bool>('start', <String, Object?>{
+            'roomCode': roomCode,
+            'password': password,
+            'uid': uid,
+            'syncEnabled': syncEnabled,
+            'consent': consent,
+          });
       return result ?? false;
     } on PlatformException {
       return false;
@@ -84,11 +87,39 @@ class SyncService {
     }
   }
 
-  Future<void> openUsageAccessSettings() => _invokeVoid('openUsageAccessSettings');
+  Future<void> openUsageAccessSettings() =>
+      _invokeVoid('openUsageAccessSettings');
 
-  Future<void> openBatteryOptimizationSettings() => _invokeVoid('openBatteryOptimizationSettings');
+  Future<void> openBatteryOptimizationSettings() =>
+      _invokeVoid('openBatteryOptimizationSettings');
 
-  Future<void> openNotificationSettings() => _invokeVoid('openNotificationSettings');
+  Future<void> openNotificationSettings() =>
+      _invokeVoid('openNotificationSettings');
+
+  Future<bool> setPresencePingEnabled(bool enabled) async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>(
+            'setPresencePingEnabled',
+            <String, Object?>{'enabled': enabled},
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> requestNotificationPermission() async {
+    if (!isPlatformSupported) return true;
+    try {
+      return await _method.invokeMethod<bool>(
+            'requestNotificationPermission',
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
 
   Future<bool> hasUsageAccess() async {
     if (!isPlatformSupported) return false;
@@ -102,7 +133,8 @@ class SyncService {
   Future<bool> isBatteryOptimizationIgnored() async {
     if (!isPlatformSupported) return false;
     try {
-      return await _method.invokeMethod<bool>('isBatteryOptimizationIgnored') ?? false;
+      return await _method.invokeMethod<bool>('isBatteryOptimizationIgnored') ??
+          false;
     } on PlatformException {
       return false;
     }
@@ -124,10 +156,40 @@ class SyncService {
     if (!isPlatformSupported) {
       return Stream<SyncStatus>.value(SyncStatus.idle);
     }
-    return _statusStream ??= _events
-        .receiveBroadcastStream()
-        .map((event) => SyncStatus.fromMap(event))
-        .handleError((Object _) {})
-        .asBroadcastStream();
+    return _statusStream ??= Stream<SyncStatus>.multi((controller) {
+      Future<void> refresh() async {
+        final snapshot = await getStatus();
+        if (!controller.isClosed) controller.add(snapshot);
+      }
+
+      final observer = _ResumeStatusObserver(refresh);
+      WidgetsBinding.instance.addObserver(observer);
+      final subscription = _events.receiveBroadcastStream().listen(
+        (event) {
+          if (!controller.isClosed) controller.add(SyncStatus.fromMap(event));
+        },
+        onError: (Object error) {
+          if (kDebugMode) debugPrint('Sync status stream error: $error');
+        },
+      );
+      controller.onCancel = () async {
+        WidgetsBinding.instance.removeObserver(observer);
+        await subscription.cancel();
+      };
+      refresh();
+    }).asBroadcastStream();
+  }
+}
+
+/// EventChannel supplies pushes while attached; this closes the lifecycle gap
+/// by re-reading the authoritative native snapshot whenever Flutter resumes.
+class _ResumeStatusObserver with WidgetsBindingObserver {
+  _ResumeStatusObserver(this.onResume);
+
+  final VoidCallback onResume;
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) onResume();
   }
 }

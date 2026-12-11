@@ -17,8 +17,9 @@ import kotlinx.coroutines.launch
  * Wakes the device on a Doze-allowed alarm (`setAndAllowWhileIdle`) to write a
  * tiny presence ping while the phone is locked, then re-arms the ladder.
  *
- * This is the only legal way to show "still alive" during deep sleep: a normal
- * alarm or WorkManager job can be deferred for hours. Cancelled on unlock.
+ * This uses Doze-compatible inexact alarms; it is not an exact timing promise.
+ * Normal alarms or WorkManager jobs may be deferred while the device sleeps.
+ * Cancelled on unlock.
  */
 class PresenceAlarmReceiver : BroadcastReceiver() {
 
@@ -75,7 +76,9 @@ class PresenceAlarmReceiver : BroadcastReceiver() {
         /** Called on screen-off: restart the ladder. */
         fun scheduleForLock(context: Context) {
             val prefs = SyncPrefs(context)
-            if (!prefs.presencePingEnabled) {
+            if (!prefs.presencePingEnabled || !prefs.hasActiveSession || !prefs.syncEnabled ||
+                !UsageTelemetryTracker(context).isDeviceLockedOrScreenOff()
+            ) {
                 cancel(context)
                 return
             }
@@ -86,7 +89,7 @@ class PresenceAlarmReceiver : BroadcastReceiver() {
 
         fun scheduleNext(context: Context) {
             val prefs = SyncPrefs(context)
-            if (!prefs.presencePingEnabled || !prefs.hasActiveSession) {
+            if (!prefs.presencePingEnabled || !prefs.hasActiveSession || !prefs.syncEnabled) {
                 cancel(context)
                 return
             }

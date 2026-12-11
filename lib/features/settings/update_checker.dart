@@ -1,4 +1,5 @@
 import '../../core/models/release.dart';
+import '../../core/version/app_version.dart';
 
 /// Pure update / popup-ad policy. No Firebase dependencies so it is unit
 /// testable and shared by the UI, the gates and the native engine's contract.
@@ -11,9 +12,7 @@ class UpdateChecker {
   /// authorize only `shitassguy1@gmail.com`. Keeping extra client-side emails
   /// in this set granted nothing on the server and only made the client gate
   /// disagree with the rules, so the legacy AI Studio accounts were removed.
-  static const Set<String> publisherEmails = <String>{
-    'shitassguy1@gmail.com',
-  };
+  static const Set<String> publisherEmails = AppInfo.publisherEmails;
 
   static const int maxVersionCode = 100000;
   static const int maxUrlLength = 500;
@@ -58,7 +57,8 @@ class UpdateChecker {
     }
     if (release.databaseStopped) return true;
     return release.forceUpdate &&
-        (release.latestVersionCode <= 0 || currentVersionCode < release.latestVersionCode);
+        (release.latestVersionCode <= 0 ||
+            currentVersionCode < release.latestVersionCode);
   }
 
   static bool isUpdateAvailable(int currentVersionCode, AppRelease? release) {

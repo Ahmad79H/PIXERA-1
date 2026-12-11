@@ -2,6 +2,7 @@ package com.p7studio.pixora
 
 import android.os.Handler
 import android.os.Looper
+import com.p7studio.pixora.engine.ActivityHelper
 import com.p7studio.pixora.engine.SyncMethodChannel
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -27,6 +28,16 @@ class MainActivity : FlutterActivity() {
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, METHOD_CHANNEL),
             EventChannel(flutterEngine.dartExecutor.binaryMessenger, EVENT_CHANNEL),
         )
+    }
+
+    override fun onResume() {
+        super.onResume()
+        ActivityHelper.current = this
+    }
+
+    override fun onPause() {
+        if (ActivityHelper.current === this) ActivityHelper.current = null
+        super.onPause()
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {

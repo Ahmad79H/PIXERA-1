@@ -12,6 +12,10 @@ import 'package:package_info_plus/package_info_plus.dart';
 class AppVersion {
   const AppVersion({required this.versionCode, required this.versionName});
 
+  static const String appName = 'Pixora';
+  static const String packageName = 'com.p7studio.pixora';
+  static const Set<String> publisherEmails = <String>{'shitassguy1@gmail.com'};
+
   final int versionCode;
   final String versionName;
 
@@ -52,3 +56,12 @@ class AppVersion {
 /// Resolves once at startup; every gate and screen reads this instead of a
 /// literal. Overridden in [PixoraRoot] with the value loaded in `main()`.
 final appVersionProvider = Provider<AppVersion>((ref) => AppVersion.unknown);
+
+/// Shared Dart identity for UI gates, labels and tests. The standalone native
+/// engine keeps its documented publisher mirror in UpdateCheckerNative because
+/// it must run when no Flutter engine is loaded; both must mirror server rules.
+abstract final class AppInfo {
+  static const String name = AppVersion.appName;
+  static const String packageName = AppVersion.packageName;
+  static const Set<String> publisherEmails = AppVersion.publisherEmails;
+}

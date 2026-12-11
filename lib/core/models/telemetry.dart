@@ -106,8 +106,13 @@ class RecentAppUsage {
       other.sessionCount == sessionCount;
 
   @override
-  int get hashCode =>
-      Object.hash(packageName, appLabel, totalDurationMs, lastUsedAtMs, sessionCount);
+  int get hashCode => Object.hash(
+    packageName,
+    appLabel,
+    totalDurationMs,
+    lastUsedAtMs,
+    sessionCount,
+  );
 }
 
 class UsageHistoryPayload {
@@ -143,6 +148,11 @@ class SyncStatus {
     this.lastLocalUpdateAtMs = 0,
     this.isOnline = true,
     this.hasUsagePermission = true,
+    this.presencePingEnabled = true,
+    this.lastPresenceAtMs = 0,
+    this.isBatteryOptimizationIgnored = false,
+    this.areNotificationsEnabled = true,
+    this.manufacturer = '',
   });
 
   final bool isServiceRunning;
@@ -159,6 +169,15 @@ class SyncStatus {
   final int lastLocalUpdateAtMs;
   final bool isOnline;
   final bool hasUsagePermission;
+  final bool presencePingEnabled;
+  final int lastPresenceAtMs;
+  final bool isBatteryOptimizationIgnored;
+  final bool areNotificationsEnabled;
+  final String manufacturer;
+
+  DateTime? get lastPresenceAt => lastPresenceAtMs > 0
+      ? DateTime.fromMillisecondsSinceEpoch(lastPresenceAtMs)
+      : null;
 
   static const SyncStatus idle = SyncStatus();
 
@@ -196,6 +215,14 @@ class SyncStatus {
       lastLocalUpdateAtMs: asInt('lastLocalUpdateAtMs', 0),
       isOnline: asBool('isOnline', true),
       hasUsagePermission: asBool('hasUsagePermission', true),
+      presencePingEnabled: asBool('presencePingEnabled', true),
+      lastPresenceAtMs: asInt('lastPresenceAtMs', 0),
+      isBatteryOptimizationIgnored: asBool(
+        'isBatteryOptimizationIgnored',
+        false,
+      ),
+      areNotificationsEnabled: asBool('areNotificationsEnabled', true),
+      manufacturer: asString('manufacturer'),
     );
   }
 

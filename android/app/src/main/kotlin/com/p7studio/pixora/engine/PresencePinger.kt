@@ -38,7 +38,7 @@ object PresencePinger {
     suspend fun ping(context: Context): Boolean {
         val app = context.applicationContext
         val prefs = SyncPrefs(app)
-        if (!prefs.presencePingEnabled || !prefs.hasActiveSession) return false
+        if (!prefs.presencePingEnabled || !prefs.hasActiveSession || !prefs.syncEnabled) return false
         val user = FirebaseAuth.getInstance().currentUser ?: return false
         val uid = prefs.uid ?: user.uid
         val roomCode = prefs.roomCode ?: return false

@@ -25,32 +25,22 @@ class MemberCard extends StatelessWidget {
   final bool syncEnabled;
   final ValueChanged<bool>? onToggleSync;
 
+  static const Duration staleAfter = Duration(seconds: 60);
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final payload = live;
-
-    final String stateLabel;
-    final Color stateColor;
-    if (payload == null) {
-      stateLabel = 'Waiting for telemetry';
-      stateColor = palette.inkSoft;
-    } else if (payload.isScreenLocked && payload.isInCall) {
-      stateLabel = 'On call';
-      stateColor = palette.accent;
-    } else if (payload.isScreenLocked) {
-      stateLabel = 'Locked';
-      stateColor = palette.inkSoft;
-    } else if (payload.syncPaused || !syncEnabled) {
-      stateLabel = 'Paused';
-      stateColor = palette.warning;
-    } else if (!payload.hasUsagePermission) {
-      stateLabel = 'Usage access needed';
-      stateColor = palette.warning;
-    } else {
-      stateLabel = 'Unlocked';
-      stateColor = palette.positive;
-    }
+    final state = memberPresenceState(payload, syncEnabled: syncEnabled);
+    final stateLabel = state.label;
+    final stateColor = switch (state) {
+      MemberPresenceState.waiting ||
+      MemberPresenceState.locked => palette.inkSoft,
+      MemberPresenceState.onCall => palette.accent,
+      MemberPresenceState.paused ||
+      MemberPresenceState.permissionNeeded => palette.warning,
+      MemberPresenceState.unlocked => palette.positive,
+    };
 
     return GlassCard(
       child: Column(
@@ -68,7 +58,11 @@ class MemberCard extends StatelessWidget {
                       title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800, color: palette.ink),
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: palette.ink,
+                      ),
                     ),
                   ],
                 ),
@@ -80,10 +74,16 @@ class MemberCard extends StatelessWidget {
           Text(
             payload == null
                 ? 'No encrypted slot yet'
-                : (payload.appLabel.isEmpty ? payload.packageName : payload.appLabel),
+                : (payload.appLabel.isEmpty
+                      ? payload.packageName
+                      : payload.appLabel),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: palette.ink),
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: palette.ink,
+            ),
           ),
           const SizedBox(height: 10),
           Row(
@@ -91,7 +91,9 @@ class MemberCard extends StatelessWidget {
               Icon(Icons.battery_std_rounded, size: 15, color: palette.inkSoft),
               const SizedBox(width: 4),
               Text(
-                (payload?.batteryPercent ?? -1) < 0 ? '--%' : '${payload!.batteryPercent}%',
+                (payload?.batteryPercent ?? -1) < 0
+                    ? '--%'
+                    : '${payload!.batteryPercent}%',
                 style: TextStyle(fontSize: 12, color: palette.inkSoft),
               ),
               if (payload?.isCharging == true) ...<Widget>[
@@ -99,20 +101,19 @@ class MemberCard extends StatelessWidget {
                 Icon(Icons.bolt_rounded, size: 14, color: palette.positive),
               ],
               const SizedBox(width: 14),
-              Icon(Icons.hourglass_bottom_rounded, size: 15, color: palette.inkSoft),
+              Icon(
+                Icons.hourglass_bottom_rounded,
+                size: 15,
+                color: palette.inkSoft,
+              ),
               const SizedBox(width: 4),
               Text(
                 Fmt.duration(payload?.screenTime24hMs ?? 0),
                 style: TextStyle(fontSize: 12, color: palette.inkSoft),
               ),
               const Spacer(),
-              _AgeLabel(
-                updatedAt: updatedAt,
-                // A locked partner is expected to be silent (zero-wakeup by
-                // design); do not paint that as a fault for the first day.
-                staleAfter: payload?.isScreenLocked == true
-                    ? const Duration(hours: 24)
-                    : const Duration(seconds: 60),
+              Flexible(
+                child: _AgeLabel(updatedAt: updatedAt, isSelf: !isPartner),
               ),
             ],
           ),
@@ -139,16 +140,10 @@ class MemberCard extends StatelessWidget {
 /// Relative age that refreshes every second, so a stalled partner is visible
 /// immediately instead of freezing at the last Firestore snapshot.
 class _AgeLabel extends StatefulWidget {
-  const _AgeLabel({
-    required this.updatedAt,
-  });
+  const _AgeLabel({required this.updatedAt, required this.isSelf});
 
   final DateTime? updatedAt;
-
-  /// A partner timestamp older than this is flagged "Stale". Not a constructor
-  /// parameter any more: no call site ever varied it, and the analyzer flagged
-  /// the unused optional parameter.
-  static const Duration staleAfter = Duration(seconds: 60);
+  final bool isSelf;
 
   @override
   State<_AgeLabel> createState() => _AgeLabelState();
@@ -166,7 +161,9 @@ class _AgeLabelState extends State<_AgeLabel> {
   @override
   void didUpdateWidget(covariant _AgeLabel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if ((oldWidget.updatedAt == null) != (widget.updatedAt == null)) _syncTimer();
+    if ((oldWidget.updatedAt == null) != (widget.updatedAt == null)) {
+      _syncTimer();
+    }
   }
 
   void _syncTimer() {
@@ -192,10 +189,54 @@ class _AgeLabelState extends State<_AgeLabel> {
     if (at == null) return const SizedBox.shrink();
     final palette = context.palette;
     final age = DateTime.now().difference(at);
-    final stale = age > _AgeLabel.staleAfter;
+    final stale = age > MemberCard.staleAfter;
+    final ageLabel = Fmt.relative(age);
     return Text(
-      stale ? 'Stale · ${Fmt.relative(age)}' : Fmt.relative(age),
-      style: TextStyle(fontSize: 11, color: stale ? palette.warning : palette.inkSoft),
+      widget.isSelf
+          ? 'Last presence: $ageLabel'
+          : stale
+          ? 'Stale · $ageLabel'
+          : ageLabel,
+      textAlign: TextAlign.end,
+      style: TextStyle(
+        fontSize: 11,
+        color: stale && !widget.isSelf ? palette.warning : palette.inkSoft,
+      ),
     );
   }
+}
+
+enum MemberPresenceState {
+  waiting,
+  onCall,
+  locked,
+  paused,
+  permissionNeeded,
+  unlocked,
+}
+
+/// Locked is neutral, not stale: the native beacon uses slow, inexact alarms.
+MemberPresenceState memberPresenceState(
+  LiveTelemetryPayload? payload, {
+  required bool syncEnabled,
+}) {
+  if (payload == null) return MemberPresenceState.waiting;
+  if (payload.isScreenLocked && payload.isInCall) {
+    return MemberPresenceState.onCall;
+  }
+  if (payload.isScreenLocked) return MemberPresenceState.locked;
+  if (payload.syncPaused || !syncEnabled) return MemberPresenceState.paused;
+  if (!payload.hasUsagePermission) return MemberPresenceState.permissionNeeded;
+  return MemberPresenceState.unlocked;
+}
+
+extension on MemberPresenceState {
+  String get label => switch (this) {
+    MemberPresenceState.waiting => 'Waiting for telemetry',
+    MemberPresenceState.onCall => 'On call',
+    MemberPresenceState.locked => 'Locked',
+    MemberPresenceState.paused => 'Paused',
+    MemberPresenceState.permissionNeeded => 'Usage access needed',
+    MemberPresenceState.unlocked => 'Unlocked',
+  };
 }

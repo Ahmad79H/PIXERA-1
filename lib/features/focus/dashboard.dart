@@ -31,8 +31,14 @@ class _DashboardState extends ConsumerState<Dashboard> {
           'Sync stops immediately and the room is deleted for both members. Your partner will need the code and password again.',
         ),
         actions: <Widget>[
-          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: const Text('Stay')),
-          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: const Text('Disconnect')),
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Stay'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('Disconnect'),
+          ),
         ],
       ),
     );
@@ -51,17 +57,25 @@ class _DashboardState extends ConsumerState<Dashboard> {
     final code = session.roomCode;
     final auth = ref.watch(authControllerProvider);
     final room = ref.watch(roomProvider(code)).valueOrNull;
-    final telemetry = ref.watch(telemetryProvider(code)).valueOrNull ?? const RoomTelemetry();
-    final controls = ref.watch(controlsProvider(code)).valueOrNull ?? const <SyncControl>[];
+    final telemetry =
+        ref.watch(telemetryProvider(code)).valueOrNull ?? const RoomTelemetry();
+    final controls =
+        ref.watch(controlsProvider(code)).valueOrNull ?? const <SyncControl>[];
     final status = ref.watch(syncStatusProvider).valueOrNull ?? SyncStatus.idle;
 
-    final members = room?.memberUids ?? <String>[if (auth.uid != null) auth.uid!];
-    final partnerUid = members.firstWhere((m) => m != auth.uid, orElse: () => '');
+    final members =
+        room?.memberUids ?? <String>[if (auth.uid != null) auth.uid!];
+    final partnerUid = members.firstWhere(
+      (m) => m != auth.uid,
+      orElse: () => '',
+    );
     final hasPartner = partnerUid.isNotEmpty;
 
     final partnerLive = hasPartner ? telemetry.live[partnerUid] : null;
     final myLive = auth.uid == null ? null : telemetry.live[auth.uid!];
-    final selfDocAt = auth.uid == null ? null : telemetry.liveUpdatedAt[auth.uid!];
+    final selfDocAt = auth.uid == null
+        ? null
+        : telemetry.liveUpdatedAt[auth.uid!];
     final localAtMs = status.lastLocalUpdateAtMs;
 
     // The native engine is the source of truth for THIS device. Firestore's
@@ -83,7 +97,11 @@ class _DashboardState extends ConsumerState<Dashboard> {
             hasUsagePermission: status.hasUsagePermission,
           )
         : myLive;
-    final selfAt = useLocalSelf ? DateTime.fromMillisecondsSinceEpoch(localAtMs) : selfDocAt;
+    final selfAt = useLocalSelf
+        ? DateTime.fromMillisecondsSinceEpoch(
+            status.lastSyncedAtMs > 0 ? status.lastSyncedAtMs : localAtMs,
+          )
+        : selfDocAt;
     final partnerUsage = hasPartner ? telemetry.usage[partnerUid] : null;
     final myUsage = auth.uid == null ? null : telemetry.usage[auth.uid!];
 
@@ -95,7 +113,9 @@ class _DashboardState extends ConsumerState<Dashboard> {
     }
 
     Future<void> toggle(String uid, bool enabled) async {
-      await ref.read(focusControllerProvider).setSync(code, uid, members, enabled);
+      await ref
+          .read(focusControllerProvider)
+          .setSync(code, uid, members, enabled);
     }
 
     final recent = (_recentTab == 0 ? partnerUsage : myUsage);
@@ -118,13 +138,15 @@ class _DashboardState extends ConsumerState<Dashboard> {
                       children: <Widget>[
                         const MonoLabel('Room code'),
                         const SizedBox(height: 4),
-                        Text(code,
-                            style: TextStyle(
-                              fontSize: 26,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 4,
-                              color: palette.ink,
-                            )),
+                        Text(
+                          code,
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 4,
+                            color: palette.ink,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -151,18 +173,24 @@ class _DashboardState extends ConsumerState<Dashboard> {
                       children: <Widget>[
                         StatusPill(
                           label: '${members.length}/2 members',
-                          color: hasPartner ? palette.positive : palette.warning,
+                          color: hasPartner
+                              ? palette.positive
+                              : palette.warning,
                           dense: true,
                         ),
                         StatusPill(
                           label: status.stateLabel,
-                          color: status.isOnline ? palette.accent : palette.warning,
+                          color: status.isOnline
+                              ? palette.accent
+                              : palette.warning,
                           dense: true,
                         ),
                         if (status.isServiceRunning)
                           StatusPill(
                             label: status.isOnline ? 'Online' : 'Offline',
-                            color: status.isOnline ? palette.positive : palette.warning,
+                            color: status.isOnline
+                                ? palette.positive
+                                : palette.warning,
                             dense: true,
                           ),
                       ],
@@ -190,17 +218,46 @@ class _DashboardState extends ConsumerState<Dashboard> {
             ],
           ),
         ),
+        if (!status.isOnline) ...<Widget>[
+          const SizedBox(height: 12),
+          GlassCard(
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.cloud_off_rounded, color: palette.warning),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    'Offline. Nothing new is shared; the latest encrypted state is retained for reconnect.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.5,
+                      color: palette.ink,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         if (!hasPartner)
           GlassCard(
             child: Row(
               children: <Widget>[
-                Icon(Icons.hourglass_empty_rounded, color: palette.warning, size: 20),
+                Icon(
+                  Icons.hourglass_empty_rounded,
+                  color: palette.warning,
+                  size: 20,
+                ),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
                     'Waiting for your partner. Share the code and the password to let them join.',
-                    style: TextStyle(fontSize: 12.5, height: 1.5, color: palette.inkSoft),
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.5,
+                      color: palette.inkSoft,
+                    ),
                   ),
                 ),
               ],
@@ -234,17 +291,24 @@ class _DashboardState extends ConsumerState<Dashboard> {
               ButtonSegment<int>(value: 1, label: Text('Mine')),
             ],
             selected: <int>{_recentTab},
-            onSelectionChanged: (value) => setState(() => _recentTab = value.first),
+            onSelectionChanged: (value) =>
+                setState(() => _recentTab = value.first),
           ),
         ),
         if (recentApps.isEmpty)
-          Text('Waiting for telemetry.', style: TextStyle(fontSize: 12.5, color: palette.inkSoft))
+          Text(
+            'Waiting for telemetry.',
+            style: TextStyle(fontSize: 12.5, color: palette.inkSoft),
+          )
         else
           for (final app in recentApps.take(8)) ...<Widget>[
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: GlassCard(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 onTap: null,
                 child: Row(
                   children: <Widget>[
@@ -253,18 +317,29 @@ class _DashboardState extends ConsumerState<Dashboard> {
                         app.appLabel.isEmpty ? app.packageName : app.appLabel,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: palette.ink),
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: palette.ink,
+                        ),
                       ),
                     ),
-                    Text(Fmt.duration(app.totalDurationMs),
-                        style: TextStyle(fontSize: 11.5, color: palette.inkSoft)),
+                    Text(
+                      Fmt.duration(app.totalDurationMs),
+                      style: TextStyle(fontSize: 11.5, color: palette.inkSoft),
+                    ),
                   ],
                 ),
               ),
             ),
           ],
         const SizedBox(height: 14),
-        PrimaryButton(label: 'Disconnect', danger: true, icon: Icons.link_off_rounded, onPressed: _disconnect),
+        PrimaryButton(
+          label: 'Disconnect',
+          danger: true,
+          icon: Icons.link_off_rounded,
+          onPressed: _disconnect,
+        ),
       ],
     );
   }
@@ -279,11 +354,17 @@ String syncHealthLabel(SyncStatus status) {
   }
   if (!status.isSyncEnabled) return 'Sync paused';
   if (status.isScreenLocked) return 'Locked - sync resumes when you unlock';
-  if (!status.hasUsagePermission) return 'Usage access needed for live app tracking';
-  if (status.lastSyncedAtMs <= 0) return 'Waiting for the first confirmed sync…';
+  if (!status.hasUsagePermission) {
+    return 'Usage access needed for live app tracking';
+  }
+  if (status.lastSyncedAtMs <= 0) {
+    return 'Waiting for the first confirmed sync…';
+  }
   final age = DateTime.now().difference(
     DateTime.fromMillisecondsSinceEpoch(status.lastSyncedAtMs),
   );
-  if (age.inSeconds > 30) return 'Sync stalled - last confirmed ${Fmt.relative(age)}';
+  if (age.inSeconds > 30) {
+    return 'Sync stalled - last confirmed ${Fmt.relative(age)}';
+  }
   return 'Last confirmed sync: ${Fmt.relative(age)}';
 }
