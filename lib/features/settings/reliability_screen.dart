@@ -245,7 +245,8 @@ class _BackgroundGuaranteeCardState extends ConsumerState<BackgroundGuaranteeCar
             subtitle: Text(
               native.liveMode
                   ? 'On: the engine stays awake for the whole session and keeps '
-                      'publishing while locked or offline.'
+                      'publishing while locked or offline. The alarm icon in the '
+                      'status bar is the watchdog that restarts a killed engine.'
                   : 'Off: the engine sleeps when the screen is off and only sends '
                       'a slow presence beacon.',
             ),

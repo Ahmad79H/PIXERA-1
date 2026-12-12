@@ -90,6 +90,7 @@ class FocusSyncService : Service() {
     private var audioModeListener: AudioManager.OnModeChangedListener? = null
     private var wakeLock: PowerManager.WakeLock? = null
     private var holdWakeLock: PowerManager.WakeLock? = null
+    private var holdWakeLockAcquiredAtMs: Long = 0L
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private var authGraceJob: Job? = null
@@ -802,6 +803,10 @@ class FocusSyncService : Service() {
      * off (Doze), the coroutine timers stop firing and the "sync" silently
      * stops after a few hours — the exact symptom this app was built to kill.
      *
+     * The lock is **bounded and renewed**: it carries a timeout (so a missed
+     * release can never keep the CPU awake forever) and the self-tick renews
+     * it long before it expires (so a healthy session never loses it).
+     *
      * The lock is released the moment the session ends, so it never outlives
      * the room.
      */
@@ -813,13 +818,24 @@ class FocusSyncService : Service() {
             return
         }
         runCatching {
-            if (!lock.isHeld) lock.acquire()
+            val now = System.currentTimeMillis()
+            val expired = now - holdWakeLockAcquiredAtMs > HOLD_WAKE_LOCK_RENEW_MS
+            if (!lock.isHeld) {
+                lock.acquire(HOLD_WAKE_LOCK_TIMEOUT_MS)
+                holdWakeLockAcquiredAtMs = now
+            } else if (expired) {
+                // Renew: release + re-acquire extends the timeout safely.
+                lock.release()
+                lock.acquire(HOLD_WAKE_LOCK_TIMEOUT_MS)
+                holdWakeLockAcquiredAtMs = now
+            }
         }
     }
 
     private fun releaseHoldWakeLock() {
         val lock = holdWakeLock ?: return
         runCatching { if (lock.isHeld) lock.release() }
+        holdWakeLockAcquiredAtMs = 0L
     }
 
     /** Liveness proof for the out-of-process keep-alive alarm. */
@@ -894,6 +910,12 @@ class FocusSyncService : Service() {
                     val now = System.currentTimeMillis()
                     publishHeartbeat(now)
                     ensureHoldWakeLock()
+                    // Self-healing: if the out-of-process alarm ladder stopped
+                    // ticking (an OEM ROM occasionally drops pending alarms),
+                    // re-arm it from inside the engine.
+                    if (now - prefs.keepAliveTickAtMs > KEEPALIVE_SELF_HEAL_MS) {
+                        KeepAliveReceiver.schedule(applicationContext)
+                    }
                     // Decide under the same mutex the writers use, so the lock
                     // state read is fresh; run the handler outside it.
                     val reconcileToLocked: Boolean? = stateMutex.withLock {
@@ -1262,6 +1284,15 @@ class FocusSyncService : Service() {
          * null for a moment while the persisted session is restored.
          */
         private const val AUTH_GRACE_MS = 15_000L
+
+        /** The session wake lock is bounded: it cannot outlive the room. */
+        private const val HOLD_WAKE_LOCK_TIMEOUT_MS = 2 * 60 * 60 * 1000L
+
+        /** Renew the session wake lock well before it expires. */
+        private const val HOLD_WAKE_LOCK_RENEW_MS = 30 * 60 * 1000L
+
+        /** If the keep-alive alarm has not ticked for this long, re-arm it. */
+        private const val KEEPALIVE_SELF_HEAL_MS = 3 * 60 * 1000L
 
         const val ACTION_START_SYNC = "com.p7studio.pixora.ACTION_START_SYNC"
         const val ACTION_RECOVER_SYNC = "com.p7studio.pixora.ACTION_RECOVER_SYNC"

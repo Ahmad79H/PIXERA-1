@@ -114,15 +114,37 @@ class KeepAliveReceiver : BroadcastReceiver() {
         private const val TAG = "KeepAlive"
         const val ACTION_KEEP_ALIVE = "com.p7studio.pixora.ACTION_KEEP_ALIVE"
         private const val REQUEST_CODE = 8823
+        private const val SHOW_REQUEST_CODE = 8824
 
-        /** Arms (or re-arms) the keep-alive ladder. */
+        /**
+         * Arms (or re-arms) the keep-alive ladder.
+         *
+         * In continuous mode the alarm is scheduled with `setAlarmClock`, the
+         * strongest guarantee the platform offers:
+         *
+         *  - it needs **no permission** (`SCHEDULE_EXACT_ALARM` not required),
+         *  - it is **not throttled by Doze** — a normal exact idle alarm is
+         *    deferred to roughly one wakeup per 9 minutes in deep Doze, which
+         *    would mean "the room comes back minutes late" after every OEM
+         *    process kill,
+         *  - it survives App Standby and battery saver.
+         *
+         * The price is one alarm icon in the status bar (and the next-alarm
+         * slot). That is the trade the owner asked for: always-on reliability.
+         */
         fun schedule(context: Context, delayMs: Long = KeepAlivePolicy.TICK_INTERVAL_MS) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             val pending = pendingIntent(context)
             val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(10_000L)
+            val liveMode = SyncPrefs(context).liveMode
             val exact = canScheduleExactAlarms(context)
             runCatching {
                 when {
+                    liveMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
+                        alarmManager.setAlarmClock(
+                            AlarmManager.AlarmClockInfo(triggerAt, showPendingIntent(context)),
+                            pending,
+                        )
                     exact && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ->
                         alarmManager.setExactAndAllowWhileIdle(
                             AlarmManager.ELAPSED_REALTIME_WAKEUP,
@@ -142,12 +164,32 @@ class KeepAliveReceiver : BroadcastReceiver() {
                             pending,
                         )
                 }
-            }.onFailure { Log.w(TAG, "Unable to schedule keep-alive alarm", it) }
+            }.onFailure {
+                Log.w(TAG, "Unable to schedule keep-alive alarm; falling back", it)
+                // Last resort: a plain idle alarm. Still wakes the device.
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        alarmManager.setAndAllowWhileIdle(
+                            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                            triggerAt,
+                            pending,
+                        )
+                    } else {
+                        alarmManager.setExact(
+                            AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                            triggerAt,
+                            pending,
+                        )
+                    }
+                }
+            }
         }
 
         fun cancel(context: Context) {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
             runCatching { alarmManager.cancel(pendingIntent(context)) }
+            // setAlarmClock also registers a "show" intent; cancelling the
+            // broadcast is enough to release the alarm slot on every ROM.
         }
 
         fun canScheduleExactAlarms(context: Context): Boolean {
@@ -164,6 +206,18 @@ class KeepAliveReceiver : BroadcastReceiver() {
                 context,
                 REQUEST_CODE,
                 intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        /** Tapping the alarm icon opens the app (the alarm-clock "show" intent). */
+        private fun showPendingIntent(context: Context): PendingIntent {
+            val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+                ?: Intent(context, KeepAliveReceiver::class.java)
+            return PendingIntent.getActivity(
+                context,
+                SHOW_REQUEST_CODE,
+                launch,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }

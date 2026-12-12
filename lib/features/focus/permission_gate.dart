@@ -117,8 +117,7 @@ class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBin
             await ref.read(syncServiceProvider).openExactAlarmSettings();
             await _refresh();
           },
-        ),
-        const SizedBox(height: 12),
+        ),        const SizedBox(height: 12),
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

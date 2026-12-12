@@ -126,10 +126,20 @@ process):
 
 | Layer | What it does | Where |
 | --- | --- | --- |
-| Foreground service | The engine itself, promoted to the foreground on every start | `engine/FocusSyncService.kt` |
-| Continuous mode ("live mode") | Holds a **partial wake lock** for the whole session so Doze cannot freeze the cadence; the cadence keeps publishing while the screen is off (30 s locked heartbeat instead of the 6 s live one) | `SyncPrefs.liveMode`, `ensureHoldWakeLock()` |
+| Foreground service | The engine itself, promoted to the foreground on every start, `START_STICKY` so the system restarts it too | `engine/FocusSyncService.kt` |
+| Continuous mode ("live mode") | Holds a **bounded, self-renewing partial wake lock** for the whole session so Doze cannot freeze the cadence; the cadence keeps publishing while the screen is off (30 s locked heartbeat instead of the 6 s live one) | `SyncPrefs.liveMode`, `ensureHoldWakeLock()` |
 | Keep-alive alarm | An `AlarmManager` alarm that **outlives the process**. Every minute it checks the engine heartbeat and the engine PID: a dead PID means the process was killed, and the service is started again. A live-but-quiet PID only gets a nudge | `engine/KeepAliveReceiver.kt`, `engine/KeepAlivePolicy.kt` |
 | Watchdog + WorkManager | In-process recovery ladder and an expedited worker for the Android 12+ background-start restriction | `engine/SyncWatchdogReceiver.kt`, `engine/SyncKeepAliveWorker.kt` |
+
+The keep-alive alarm is scheduled with **`setAlarmClock`** while continuous mode is on. That is
+deliberate: a plain exact idle alarm is deferred to roughly one wakeup per 9 minutes in deep
+Doze, so the room would come back minutes late after every process kill. `setAlarmClock` is not
+throttled by Doze and needs no permission. The price is one alarm icon in the status bar — the
+owner's explicit trade for always-on reliability. The engine also re-arms the ladder itself if it
+notices the alarm has stopped ticking.
+
+The session wake lock carries a 2 hour timeout and is renewed by the self-tick every 30 minutes:
+a healthy session never loses it, and a missed release can never keep the CPU awake forever.
 
 Two bugs that made "the app stops after a few hours" are fixed here as well:
 
@@ -162,9 +172,26 @@ how many times the engine had to be resurrected, and why it stopped the last tim
 
 - **Force stop / "Clear app data"** from Android settings kills the service *and* cancels its
   alarms. Android does not allow an app to undo this.
-- **"Clear all" from the launcher** is safe: the foreground service and the alarms survive it.
+- **"Clear all" from the launcher** keeps the foreground service and the alarms alive on most
+  ROMs, but some OEM battery managers (Xiaomi, Oppo, vivo) still kill the process when the app is
+  swiped away. That is exactly what the keep-alive alarm and the auto-start switch exist for.
 - **A reboot** is survived: the keep-alive receiver re-arms itself on `BOOT_COMPLETED`.
+- **Doze** never enters while the session wake lock is held. Once the process is killed, the
+  alarm-clock ladder still fires roughly every minute.
 - **iOS** cannot do any of this. This repository ships Android only.
+
+### Play Console notes (for a release)
+
+- The foreground service uses `foregroundServiceType="specialUse"`. Play requires a declaration
+  and a justification for this type: state that the Focus Room is a continuous, user-initiated
+  shared session that must keep publishing while the screen is off.
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` is accepted by Play when the exemption is the **core
+  functionality** of the app (here: the continuous session itself). The in-app screen asks for
+  it with a plain explanation.
+- `SCHEDULE_EXACT_ALARM` is a user-grantable permission on Android 12+; the app asks for it in
+  the permission gate. The keep-alive ladder works without it (it falls back to a doze-allowed
+  idle alarm).
+- `setAlarmClock` needs no permission but shows the alarm icon in the status bar.
 
 ## Known gaps and risks
 
