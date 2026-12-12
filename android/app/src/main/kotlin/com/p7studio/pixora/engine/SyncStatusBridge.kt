@@ -25,6 +25,11 @@ object SyncStatusBridge {
         "lastLocalUpdateAtMs" to 0L,
         "isOnline" to true,
         "hasUsagePermission" to true,
+        "liveMode" to true,
+        "serviceHeartbeatAtMs" to 0L,
+        "keepAliveTickAtMs" to 0L,
+        "serviceRestartCount" to 0,
+        "lastStopReason" to "",
     )
 
     private val listeners = mutableSetOf<(Map<String, Any?>) -> Unit>()
@@ -56,6 +61,11 @@ object SyncStatusBridge {
         lastLocalUpdateAtMs: Long? = null,
         isOnline: Boolean? = null,
         hasUsagePermission: Boolean? = null,
+        liveMode: Boolean? = null,
+        serviceHeartbeatAtMs: Long? = null,
+        keepAliveTickAtMs: Long? = null,
+        serviceRestartCount: Int? = null,
+        lastStopReason: String? = null,
     ) {
         val next = synchronized(snapshotLock) {
             val mutable = LinkedHashMap(snapshot)
@@ -74,6 +84,11 @@ object SyncStatusBridge {
             lastLocalUpdateAtMs?.let { mutable["lastLocalUpdateAtMs"] = it }
             isOnline?.let { mutable["isOnline"] = it }
             hasUsagePermission?.let { mutable["hasUsagePermission"] = it }
+            liveMode?.let { mutable["liveMode"] = it }
+            serviceHeartbeatAtMs?.let { mutable["serviceHeartbeatAtMs"] = it }
+            keepAliveTickAtMs?.let { mutable["keepAliveTickAtMs"] = it }
+            serviceRestartCount?.let { mutable["serviceRestartCount"] = it }
+            lastStopReason?.let { mutable["lastStopReason"] = it }
             if (mutable == snapshot) return
             snapshot = mutable
             mutable

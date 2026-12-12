@@ -66,6 +66,15 @@ class SyncMethodChannel(private val context: Context) :
                     "isBatteryOptimizationIgnored" to PermissionHelper.isBatteryOptimizationIgnored(context),
                     "areNotificationsEnabled" to PermissionHelper.areNotificationsEnabled(context),
                     "manufacturer" to android.os.Build.MANUFACTURER.orEmpty(),
+                    // ---- background guarantee diagnostics ----
+                    "liveMode" to SyncPrefs(context).liveMode,
+                    "canScheduleExactAlarms" to PermissionHelper.canScheduleExactAlarms(context),
+                    "isDeviceUnlocked" to PermissionHelper.isDeviceUnlocked(context),
+                    "serviceHeartbeatAtMs" to SyncPrefs(context).serviceHeartbeatAtMs,
+                    "keepAliveTickAtMs" to SyncPrefs(context).keepAliveTickAtMs,
+                    "serviceRestartCount" to SyncPrefs(context).serviceRestartCount,
+                    "lastStopReason" to SyncPrefs(context).lastStopReason,
+                    "hasActiveSession" to SyncPrefs(context).hasActiveSession,
                 ),
             )
             "setPresencePingEnabled" -> {
@@ -91,6 +100,40 @@ class SyncMethodChannel(private val context: Context) :
             }
             "hasUsageAccess" -> result.success(PermissionHelper.hasUsageAccess(context))
             "isBatteryOptimizationIgnored" -> result.success(PermissionHelper.isBatteryOptimizationIgnored(context))
+
+            // ---- continuous mode / deep background permissions ----
+            "setLiveMode" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                val prefs = SyncPrefs(context)
+                prefs.liveMode = enabled
+                if (enabled) {
+                    // Re-arm the out-of-process alarm and wake the engine up so
+                    // the new mode takes effect immediately.
+                    KeepAliveReceiver.schedule(context)
+                    FocusSyncService.recover(context)
+                } else {
+                    KeepAliveReceiver.schedule(context)
+                }
+                result.success(true)
+            }
+            "requestBatteryOptimizationExemption" ->
+                result.success(PermissionHelper.requestBatteryOptimizationExemption(context))
+            "canScheduleExactAlarms" ->
+                result.success(PermissionHelper.canScheduleExactAlarms(context))
+            "openExactAlarmSettings" -> {
+                PermissionHelper.openExactAlarmSettings(context)
+                result.success(null)
+            }
+            "openAutoStartSettings" ->
+                result.success(PermissionHelper.openAutoStartSettings(context))
+            "openAppDetails" -> {
+                PermissionHelper.openAppDetails(context)
+                result.success(null)
+            }
+            "keepAliveNow" -> {
+                KeepAliveReceiver.schedule(context, 10_000L)
+                result.success(true)
+            }
             else -> result.notImplemented()
         }
     }
@@ -111,6 +154,7 @@ class SyncMethodChannel(private val context: Context) :
         prefs.syncEnabled = syncEnabled
         prefs.consentAccepted = true
         prefs.pendingLeaveRoomCode = null
+        prefs.signedOutAtMs = 0L
         return FocusSyncService.start(context)
     }
 
@@ -131,6 +175,9 @@ class SyncMethodChannel(private val context: Context) :
         }
         FocusSyncService.stop(context)
         prefs.clearSession()
+        // An explicit disconnect is not a sign-out: the keep-alive ladder must
+        // be allowed to run again as soon as a new room is joined.
+        prefs.signedOutAtMs = 0L
         return true
     }
 

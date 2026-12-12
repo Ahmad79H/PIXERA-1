@@ -153,6 +153,61 @@ class SyncService {
     }
   }
 
+  /// Turns continuous mode on/off. In continuous mode the native engine keeps
+  /// a wake lock for the whole session and keeps publishing while the screen
+  /// is off, so the sync survives days instead of hours.
+  Future<bool> setLiveMode(bool enabled) async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>(
+            'setLiveMode',
+            <String, Object?>{'enabled': enabled},
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// One-tap request for the "ignore battery optimizations" exemption, which
+  /// is the difference between a few hours of sync and a few days of it.
+  Future<bool> requestBatteryOptimizationExemption() async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>(
+            'requestBatteryOptimizationExemption',
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<bool> canScheduleExactAlarms() async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('canScheduleExactAlarms') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<void> openExactAlarmSettings() => _invokeVoid('openExactAlarmSettings');
+
+  Future<void> openAutoStartSettings() => _invokeVoid('openAutoStartSettings');
+
+  Future<void> openAppDetailsSettings() => _invokeVoid('openAppDetails');
+
+  /// Re-arms the out-of-process keep-alive alarm immediately.
+  Future<bool> keepAliveNow() async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('keepAliveNow') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   Future<void> _invokeVoid(String method) async {
     if (!isPlatformSupported) return;
     try {

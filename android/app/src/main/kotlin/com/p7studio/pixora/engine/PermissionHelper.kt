@@ -92,6 +92,97 @@ object PermissionHelper {
         }
     }
 
+    /**
+     * Asks for a real battery-optimization exemption (one tap instead of
+     * hunting through the system list). Without it Android puts the app into
+     * Doze / App Standby and the sync silently dies after a few hours.
+     *
+     * Returns true when the exemption is already granted.
+     */
+    fun requestBatteryOptimizationExemption(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+        if (isBatteryOptimizationIgnored(context)) return true
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        val intent = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}"),
+        )
+        return try {
+            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            false
+        } catch (_: Exception) {
+            safeStart(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }) {}
+            false
+        }
+    }
+
+    /** Exact alarms keep the keep-alive ladder punctual through Doze. */
+    fun canScheduleExactAlarms(context: Context): Boolean =
+        KeepAliveReceiver.canScheduleExactAlarms(context)
+
+    fun openExactAlarmSettings(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                data = Uri.parse("package:${context.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            safeStart(context, intent) { openAppDetails(context) }
+            return
+        }
+        openAppDetails(context)
+    }
+
+    fun openAppDetails(context: Context) {
+        safeStart(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+            data = Uri.parse("package:${context.packageName}")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }) {}
+    }
+
+    /**
+     * OEM auto-start screens are not part of the Android SDK and differ per
+     * vendor. The best we can do is try the known component names and fall
+     * back to the app details page.
+     */
+    fun openAutoStartSettings(context: Context): Boolean {
+        val candidates = listOf(
+            "com.miui.securitycenter" to "com.miui.permcenter.autostart.AutoStartManagementActivity",
+            "com.huawei.systemmanager" to "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.permission.startup.StartupAppListActivity",
+            "com.coloros.safecenter" to "com.coloros.safecenter.startupapp.StartupAppListActivity",
+            "com.oppo.safe" to "com.oppo.safe.permission.startup.StartupAppListActivity",
+            "com.iqoo.secure" to "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity",
+            "com.vivo.permissionmanager" to "com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+            "com.letv.android.letvsafe" to "com.letv.android.letvsafe.AutobootManageActivity",
+            "com.asus.mobilemanager" to "com.asus.mobilemanager.autostart.AutoStartActivity",
+            "com.samsung.android.lool" to "com.samsung.android.sm.ui.battery.BatteryActivity",
+        )
+        for ((pkg, cls) in candidates) {
+            try {
+                val intent = Intent().apply {
+                    component = android.content.ComponentName(pkg, cls)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                return true
+            } catch (_: Exception) {
+                // Try the next vendor entry.
+            }
+        }
+        openAppDetails(context)
+        return false
+    }
+
+    /** True when the device is currently unlocked (keyguard dismissed). */
+    fun isDeviceUnlocked(context: Context): Boolean {
+        val km = context.getSystemService(Context.KEYGUARD_SERVICE) as? android.app.KeyguardManager
+        val interactive = (context.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+        if (!interactive) return false
+        return !(km?.isKeyguardLocked ?: false)
+    }
+
     private inline fun safeStart(context: Context, intent: Intent, fallback: () -> Unit) {
         try {
             context.startActivity(intent)

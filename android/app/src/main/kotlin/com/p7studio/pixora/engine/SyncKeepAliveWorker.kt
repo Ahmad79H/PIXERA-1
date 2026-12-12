@@ -32,10 +32,18 @@ class SyncKeepAliveWorker(context: Context, params: WorkerParameters) : Worker(c
         if (inputData.getBoolean(KEY_LEAVE_JOB, false)) return runLeaveJob(prefs)
 
         if (!prefs.hasActiveSession) return Result.success()
-        if (FirebaseAuth.getInstance().currentUser == null) return Result.success()
+        if (prefs.signedOutAtMs > 0L) return Result.success()
+        if (FirebaseAuth.getInstance().currentUser == null) {
+            // A freshly started process can briefly have no restored session.
+            // Retrying is correct; giving up here is what used to leave a room
+            // permanently "syncing" with no engine behind it.
+            return Result.retry()
+        }
+        // The alarm ladder is the durable recovery path: keep it armed.
+        KeepAliveReceiver.schedule(applicationContext)
 
         val tracker = UsageTelemetryTracker(applicationContext)
-        if (tracker.isDeviceLockedOrScreenOff()) {
+        if (tracker.isDeviceLockedOrScreenOff() && !prefs.liveMode) {
             // Never spin up an FGS while the screen is off. Re-arm the slow
             // presence ladder instead (it may have been lost with the process).
             PresenceAlarmReceiver.ensureScheduled(applicationContext)

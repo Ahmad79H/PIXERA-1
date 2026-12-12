@@ -20,6 +20,9 @@ class PermissionGate extends ConsumerStatefulWidget {
 class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBindingObserver {
   bool _usage = false;
   bool _battery = false;
+  bool _notifications = true;
+  bool _exactAlarms = false;
+  bool _liveMode = true;
   bool _consent = false;
 
   @override
@@ -44,11 +47,16 @@ class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBin
     final sync = ref.read(syncServiceProvider);
     final usage = await sync.hasUsageAccess();
     final battery = await sync.isBatteryOptimizationIgnored();
+    final exactAlarms = await sync.canScheduleExactAlarms();
+    final status = await sync.getStatus();
     final consent = await ref.read(sessionStoreProvider).getConsentAccepted();
     if (!mounted) return;
     setState(() {
       _usage = usage;
       _battery = battery;
+      _notifications = status.areNotificationsEnabled;
+      _exactAlarms = exactAlarms;
+      _liveMode = status.liveMode;
       _consent = consent;
     });
   }
@@ -64,7 +72,7 @@ class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBin
             style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: palette.ink)),
         const SizedBox(height: 8),
         Text(
-          'The Focus Room shares which app is open and your screen time with one partner, encrypted on this device before it is uploaded. Pixora needs two Android permissions to do that reliably.',
+          'The Focus Room shares which app is open and your screen time with one partner, encrypted on this device before it is uploaded. Pixora needs a few Android permissions to keep that sync alive for days instead of hours.',
           style: TextStyle(fontSize: 13, height: 1.55, color: palette.inkSoft),
         ),
         const SizedBox(height: 18),
@@ -78,10 +86,79 @@ class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBin
         const SizedBox(height: 12),
         _PermRow(
           title: 'Unrestricted battery',
-          body: 'Keeps the sync service alive when the screen is off without hammering the battery — it sleeps while locked.',
+          body: 'Android freezes apps that sleep. This exemption is what keeps the room alive for days instead of a couple of hours. Costs a little battery while a room is active.',
           granted: _battery,
           actionLabel: 'Allow',
-          onTap: () => ref.read(syncServiceProvider).openBatteryOptimizationSettings(),
+          onTap: () async {
+            final sync = ref.read(syncServiceProvider);
+            final granted = await sync.requestBatteryOptimizationExemption();
+            if (!granted) await sync.openBatteryOptimizationSettings();
+            await _refresh();
+          },
+        ),
+        const SizedBox(height: 12),
+        _PermRow(
+          title: 'Ongoing notification',
+          body: 'Android 13+ needs this to show the quiet "syncing" notification that proves the engine is alive.',
+          granted: _notifications,
+          actionLabel: 'Allow',
+          onTap: () async {
+            await ref.read(syncServiceProvider).requestNotificationPermission();
+            await _refresh();
+          },
+        ),
+        const SizedBox(height: 12),
+        _PermRow(
+          title: 'Exact alarms',
+          body: 'Lets the watchdog wake up exactly every minute to restart the sync engine if the system killed it. Optional, but recommended.',
+          granted: _exactAlarms,
+          actionLabel: 'Allow',
+          onTap: () async {
+            await ref.read(syncServiceProvider).openExactAlarmSettings();
+            await _refresh();
+          },
+        ),
+        const SizedBox(height: 12),
+        GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(
+                    _liveMode ? Icons.shield_moon_rounded : Icons.shield_moon_outlined,
+                    color: _liveMode ? palette.positive : palette.inkSoft,
+                    size: 20,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      'Continuous background sync',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w800,
+                        color: palette.ink,
+                      ),
+                    ),
+                  ),
+                  Switch.adaptive(
+                    value: _liveMode,
+                    onChanged: (value) async {
+                      await ref.read(syncServiceProvider).setLiveMode(value);
+                      await _refresh();
+                    },
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _liveMode
+                    ? 'On: the engine stays awake for the whole room session — with the screen off, with the app swiped away, and offline until the network returns.'
+                    : 'Off: the engine sleeps when the screen is off and only sends a slow presence beacon. Cheaper battery, less reliable.',
+                style: TextStyle(fontSize: 12, height: 1.5, color: palette.inkSoft),
+              ),
+            ],
+          ),
         ),
         const SizedBox(height: 12),
         GlassCard(

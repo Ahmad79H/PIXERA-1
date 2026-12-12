@@ -101,6 +101,53 @@ class SyncPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_PRESENCE_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_PRESENCE_ENABLED, value).apply()
 
+    /**
+     * Continuous mode: keep the engine awake and publishing even while the
+     * screen is off and the app is swiped away. Off = the battery friendly
+     * "locked presence beacon" behaviour.
+     */
+    var liveMode: Boolean
+        get() = prefs.getBoolean(KEY_LIVE_MODE, true)
+        set(value) = prefs.edit().putBoolean(KEY_LIVE_MODE, value).apply()
+
+    /** Liveness ping written by the service on every tick. */
+    var serviceHeartbeatAtMs: Long
+        get() = prefs.getLong(KEY_SERVICE_HEARTBEAT, 0L)
+        set(value) = prefs.edit().putLong(KEY_SERVICE_HEARTBEAT, value).apply()
+
+    /**
+     * PID of the process that owns the foreground service. The keep-alive
+     * alarm uses it to tell "the engine died" apart from "the engine is
+     * asleep in Doze" — only the first one needs a restart.
+     */
+    var servicePid: Int
+        get() = prefs.getInt(KEY_SERVICE_PID, 0)
+        set(value) = prefs.edit().putInt(KEY_SERVICE_PID, value).apply()
+
+    /** Last time the keep-alive alarm fired (diagnostics + freshness proof). */
+    var keepAliveTickAtMs: Long
+        get() = prefs.getLong(KEY_KEEPALIVE_TICK, 0L)
+        set(value) = prefs.edit().putLong(KEY_KEEPALIVE_TICK, value).apply()
+
+    /** How many times the keep-alive alarm had to resurrect the service. */
+    var serviceRestartCount: Int
+        get() = prefs.getInt(KEY_RESTART_COUNT, 0)
+        set(value) = prefs.edit().putInt(KEY_RESTART_COUNT, value).apply()
+
+    /** Why the engine stopped last time ("user", "auth", "gate", ...). */
+    var lastStopReason: String
+        get() = prefs.getString(KEY_LAST_STOP_REASON, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_LAST_STOP_REASON, value).apply()
+
+    /**
+     * Set when the user really signed out (confirmed by the auth listener).
+     * A transient null currentUser (process restart before the Firebase
+     * session is restored) must never wipe the room session.
+     */
+    var signedOutAtMs: Long
+        get() = prefs.getLong(KEY_SIGNED_OUT_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_SIGNED_OUT_AT, value).apply()
+
     /** Rung of the presence ladder since the last lock. */
     var presenceAttempt: Int
         get() = prefs.getInt(KEY_PRESENCE_ATTEMPT, 0)
@@ -124,6 +171,8 @@ class SyncPrefs(context: Context) {
             .remove(KEY_PRESENCE_ATTEMPT)
             .remove(KEY_LAST_SCREEN_TIME)
             .putBoolean(KEY_SYNC_ENABLED, true)
+            .putBoolean(KEY_LIVE_MODE, true)
+            .putLong(KEY_SERVICE_HEARTBEAT, 0L)
             .apply()
     }
 
@@ -144,6 +193,13 @@ class SyncPrefs(context: Context) {
         private const val KEY_PENDING_LEAVE = "pending_leave_room_code"
         private const val KEY_PRESENCE_ENABLED = "presence_ping_enabled"
         private const val KEY_PRESENCE_ATTEMPT = "presence_attempt"
+        private const val KEY_LIVE_MODE = "live_mode"
+        private const val KEY_SERVICE_HEARTBEAT = "service_heartbeat_at_ms"
+        private const val KEY_SERVICE_PID = "service_pid"
+        private const val KEY_KEEPALIVE_TICK = "keepalive_tick_at_ms"
+        private const val KEY_RESTART_COUNT = "service_restart_count"
+        private const val KEY_LAST_STOP_REASON = "last_stop_reason"
+        private const val KEY_SIGNED_OUT_AT = "signed_out_at_ms"
         private const val KEY_LAST_PRESENCE = "last_presence_at_ms"
         private const val KEY_LAST_SCREEN_TIME = "last_screen_time_24h_ms"
     }

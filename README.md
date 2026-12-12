@@ -118,6 +118,54 @@ that signed the current APK is reported in the commit message / handover notes, 
 SHA-1. It is **not** the original owner keystore: the repository never contained one, so a fresh
 key was generated in the build sandbox. See "Known gaps" below for what that implies.
 
+## Background guarantee (continuous sync)
+
+The Focus Room must survive a locked screen, a swiped-away app, an offline hour and an OEM
+process kill. Four mechanisms cooperate, all of them native (a Flutter isolate dies with the
+process):
+
+| Layer | What it does | Where |
+| --- | --- | --- |
+| Foreground service | The engine itself, promoted to the foreground on every start | `engine/FocusSyncService.kt` |
+| Continuous mode ("live mode") | Holds a **partial wake lock** for the whole session so Doze cannot freeze the cadence; the cadence keeps publishing while the screen is off (30 s locked heartbeat instead of the 6 s live one) | `SyncPrefs.liveMode`, `ensureHoldWakeLock()` |
+| Keep-alive alarm | An `AlarmManager` alarm that **outlives the process**. Every minute it checks the engine heartbeat and the engine PID: a dead PID means the process was killed, and the service is started again. A live-but-quiet PID only gets a nudge | `engine/KeepAliveReceiver.kt`, `engine/KeepAlivePolicy.kt` |
+| Watchdog + WorkManager | In-process recovery ladder and an expedited worker for the Android 12+ background-start restriction | `engine/SyncWatchdogReceiver.kt`, `engine/SyncKeepAliveWorker.kt` |
+
+Two bugs that made "the app stops after a few hours" are fixed here as well:
+
+1. **The sign-out race.** `FirebaseAuth.currentUser == null` was treated as a sign-out even when
+   it only meant "the process restarted and the session has not been restored yet". The engine
+   wiped the room session and stopped. There is now a 15 s grace period, and only a persistent null
+   counts as a sign-out.
+2. **The screen-off policy.** The cadence used to be cancelled the moment the screen went off, so
+   the "live" room silently died after a couple of hours. In continuous mode the cadence survives
+   the lock, the wake lock keeps the CPU out of Doze, and the keep-alive alarm resurrects the
+   service if the OEM kills it anyway.
+
+Offline behaviour is unchanged and deliberate: the latest state wins (one flush on reconnect, never
+a queue of stale ticks).
+
+### Permissions that matter for a week-long session
+
+| Permission | Why | Where to grant |
+| --- | --- | --- |
+| Usage access (`PACKAGE_USAGE_STATS`) | Reads the foreground app | Settings → App special access → Usage access |
+| Battery optimization exemption | Without it Android freezes the app after a few hours | Settings → Apps → Pixora → Battery → Unrestricted |
+| Notifications (`POST_NOTIFICATIONS`) | Android 13+ needs it to show the ongoing sync notification | Requested in-app |
+| Exact alarms (`SCHEDULE_EXACT_ALARM`) | Keeps the keep-alive ladder punctual through Doze | Settings → Alarms & reminders → Pixora |
+| OEM auto-start | Xiaomi/Oppo/vivo/Huawei have their own switch | Vendor settings (in-app link tries the vendor screen) |
+
+Settings → *Sync reliability* shows the live proof of life: engine heartbeat age, keep-alive age,
+how many times the engine had to be resurrected, and why it stopped the last time.
+
+### Hard limits (no app can beat these)
+
+- **Force stop / "Clear app data"** from Android settings kills the service *and* cancels its
+  alarms. Android does not allow an app to undo this.
+- **"Clear all" from the launcher** is safe: the foreground service and the alarms survive it.
+- **A reboot** is survived: the keep-alive receiver re-arms itself on `BOOT_COMPLETED`.
+- **iOS** cannot do any of this. This repository ships Android only.
+
 ## Known gaps and risks
 
 - **Google Sign-In will fail on the generated-key APK.** Firebase's registered Android OAuth

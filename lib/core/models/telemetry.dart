@@ -154,6 +154,14 @@ class SyncStatus {
     this.isBatteryOptimizationIgnored = false,
     this.areNotificationsEnabled = true,
     this.manufacturer = '',
+    this.liveMode = true,
+    this.canScheduleExactAlarms = false,
+    this.isDeviceUnlocked = true,
+    this.serviceHeartbeatAtMs = 0,
+    this.keepAliveTickAtMs = 0,
+    this.serviceRestartCount = 0,
+    this.lastStopReason = '',
+    this.hasActiveSession = false,
   });
 
   /// Room the running native engine is bound to ('' when stopped/unknown).
@@ -177,6 +185,45 @@ class SyncStatus {
   final bool isBatteryOptimizationIgnored;
   final bool areNotificationsEnabled;
   final String manufacturer;
+
+  /// Continuous mode: the engine keeps the CPU awake and keeps publishing
+  /// while the screen is off and the app is swiped away.
+  final bool liveMode;
+
+  /// The OS allows exact alarms (needed for a punctual keep-alive ladder).
+  final bool canScheduleExactAlarms;
+
+  /// True when the device is unlocked right now.
+  final bool isDeviceUnlocked;
+
+  /// Last proof-of-life written by the native engine.
+  final int serviceHeartbeatAtMs;
+
+  /// Last time the out-of-process keep-alive alarm fired.
+  final int keepAliveTickAtMs;
+
+  /// How many times the engine had to be resurrected after a process death.
+  final int serviceRestartCount;
+
+  /// Why the engine stopped the last time.
+  final String lastStopReason;
+
+  /// True when a room session is persisted natively.
+  final bool hasActiveSession;
+
+  /// Age of the engine heartbeat (null when it never reported in).
+  Duration? get heartbeatAge {
+    if (serviceHeartbeatAtMs <= 0) return null;
+    final age = DateTime.now().millisecondsSinceEpoch - serviceHeartbeatAtMs;
+    return Duration(milliseconds: age < 0 ? 0 : age);
+  }
+
+  /// Age of the keep-alive alarm tick (null when it never fired).
+  Duration? get keepAliveAge {
+    if (keepAliveTickAtMs <= 0) return null;
+    final age = DateTime.now().millisecondsSinceEpoch - keepAliveTickAtMs;
+    return Duration(milliseconds: age < 0 ? 0 : age);
+  }
 
   DateTime? get lastPresenceAt => lastPresenceAtMs > 0
       ? DateTime.fromMillisecondsSinceEpoch(lastPresenceAtMs)
@@ -227,6 +274,14 @@ class SyncStatus {
       ),
       areNotificationsEnabled: asBool('areNotificationsEnabled', true),
       manufacturer: asString('manufacturer'),
+      liveMode: asBool('liveMode', true),
+      canScheduleExactAlarms: asBool('canScheduleExactAlarms', false),
+      isDeviceUnlocked: asBool('isDeviceUnlocked', true),
+      serviceHeartbeatAtMs: asInt('serviceHeartbeatAtMs', 0),
+      keepAliveTickAtMs: asInt('keepAliveTickAtMs', 0),
+      serviceRestartCount: asInt('serviceRestartCount', 0),
+      lastStopReason: asString('lastStopReason'),
+      hasActiveSession: asBool('hasActiveSession', false),
     );
   }
 

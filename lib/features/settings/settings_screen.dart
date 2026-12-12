@@ -54,6 +54,8 @@ class SettingsTab extends ConsumerWidget {
         const SectionHeader(title: 'Sync reliability'),
         const KeepSyncAliveCard(),
         const SizedBox(height: 22),
+        const BackgroundGuaranteeCard(),
+        const SizedBox(height: 22),
         const SectionHeader(title: 'App'),
         GlassCard(
           padding: EdgeInsets.zero,

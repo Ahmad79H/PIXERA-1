@@ -89,8 +89,10 @@ class FocusSyncService : Service() {
     private var audioManager: AudioManager? = null
     private var audioModeListener: AudioManager.OnModeChangedListener? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    private var holdWakeLock: PowerManager.WakeLock? = null
     private var connectivityManager: ConnectivityManager? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var authGraceJob: Job? = null
 
     @Volatile private var lockEpoch: Long = 0L
     @Volatile private var consecutiveFailures: Int = 0
@@ -122,6 +124,9 @@ class FocusSyncService : Service() {
     override fun onCreate() {
         super.onCreate()
         prefs = SyncPrefs(applicationContext)
+        // The keep-alive alarm compares this pid with /proc to tell a dead
+        // process apart from a process that is merely asleep in Doze.
+        prefs.servicePid = android.os.Process.myPid()
         client = FirestoreRoomClient()
         tracker = UsageTelemetryTracker(applicationContext)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -129,6 +134,14 @@ class FocusSyncService : Service() {
         wakeLock = runCatching {
             (getSystemService(Context.POWER_SERVICE) as? PowerManager)
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Pixora:FocusSyncTick")
+                ?.apply { setReferenceCounted(false) }
+        }.getOrNull()
+        // Continuous-mode hold: while a room session is live this wake lock
+        // keeps the CPU out of Doze so the cadence survives a locked screen for
+        // days instead of being frozen by the kernel.
+        holdWakeLock = runCatching {
+            (getSystemService(Context.POWER_SERVICE) as? PowerManager)
+                ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Pixora:FocusSyncHold")
                 ?.apply { setReferenceCounted(false) }
         }.getOrNull()
         ensureChannel()
@@ -225,6 +238,12 @@ class FocusSyncService : Service() {
                 if (tracker.isScreenInteractive()) scheduleUnlockRecheck()
                 publishStatus(now)
                 preparePush(machine.buildLivePayload(now, PermissionHelper.hasUsageAccess(applicationContext)), PublishPlan(true, true))
+                if (prefs.liveMode) {
+                    // Continuous mode keeps the cadence alive even though the
+                    // screen is off: the partner still sees a live heartbeat.
+                    startCadenceLoop()
+                    startWatchdogLoop()
+                }
             } else {
                 pendingUnlockFlush = true
                 machine.onDeviceUnlocked(now, inCall)
@@ -237,6 +256,11 @@ class FocusSyncService : Service() {
         }
 
         if (initialized) startSelfTickLoop()
+        ensureHoldWakeLock()
+        publishHeartbeat(System.currentTimeMillis())
+        // The out-of-process alarm is armed for the whole session: it is the
+        // only thing that can bring the engine back after an OEM process kill.
+        KeepAliveReceiver.schedule(applicationContext)
 
         // Observers must be started regardless of lock state.
         prefs.uid?.let { uid ->
@@ -307,10 +331,14 @@ class FocusSyncService : Service() {
         val epoch = ++lockEpoch
         pendingUnlockFlush = false
         unlockRecheckJob?.cancel(); unlockRecheckJob = null
-        cadenceJob?.cancel(); cadenceJob = null
-        watchdogJob?.cancel(); watchdogJob = null
-        SyncWatchdogReceiver.cancel(applicationContext)
-        PresenceAlarmReceiver.scheduleForLock(applicationContext)
+        val liveMode = prefs.liveMode
+        if (!liveMode) {
+            // Battery friendly mode: the cadence sleeps until the unlock.
+            cadenceJob?.cancel(); cadenceJob = null
+            watchdogJob?.cancel(); watchdogJob = null
+            SyncWatchdogReceiver.cancel(applicationContext)
+            PresenceAlarmReceiver.scheduleForLock(applicationContext)
+        }
 
         scope.launch {
             withContext(NonCancellable) {
@@ -322,7 +350,7 @@ class FocusSyncService : Service() {
                     val payload = machine.onScreenOff(now, inCall)
                     prefs.lastScreenTime24hMs = machine.screenTime24hMs
                     publishStatus(now)
-                    if (inCall || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    if (!liveMode && (inCall || Build.VERSION.SDK_INT < Build.VERSION_CODES.S)) {
                         startCallMonitor(burstCheck = !inCall)
                     }
                     preparePush(payload, PublishPlan(writeLive = true, writeUsage = true))
@@ -471,10 +499,44 @@ class FocusSyncService : Service() {
         if (cadenceJob?.isActive == true) return
         cadenceJob = scope.launch {
             var lastTickAt = System.currentTimeMillis()
-            while (isActive && machine.shouldRunPeriodicLoop() && !explicitlyStopped) {
+            while (isActive && !explicitlyStopped) {
+                val locked = tracker.isDeviceLockedOrScreenOff()
+                val liveMode = prefs.liveMode
+
+                if (!machine.isSyncEnabled) {
+                    // Paused by the user or by the partner: stay alive, write
+                    // nothing, and keep the heartbeat fresh for the keep-alive
+                    // alarm so the engine can be judged alive.
+                    publishHeartbeat(System.currentTimeMillis())
+                    delay(PAUSED_TICK_MS)
+                    continue
+                }
+
+                if (!liveMode && locked) {
+                    // Legacy zero-wakeup behaviour: a locked screen ends the
+                    // cadence and only the slow presence beacon remains.
+                    val prepared = stateMutex.withLock {
+                        val now = System.currentTimeMillis()
+                        refreshDeviceStats(now)
+                        val payload = machine.onScreenOff(now, tracker.isDeviceInCall())
+                        prefs.lastScreenTime24hMs = machine.screenTime24hMs
+                        publishStatus(now)
+                        startCallMonitor(burstCheck = true)
+                        SyncWatchdogReceiver.cancel(applicationContext)
+                        PresenceAlarmReceiver.scheduleForLock(applicationContext)
+                        preparePush(payload, PublishPlan(true, true))
+                    }
+                    if (prepared != null) executePreparedPush(prepared)
+                    break
+                }
+
                 val jitter = (kotlin.random.Random.nextDouble() * 2.0) - 1.0
                 val base = SyncCadenceStateMachine.computeRetryDelayMs(consecutiveFailures, jitter)
-                val target = if (pendingUnlockFlush && consecutiveFailures <= 4) minOf(base, 1_500L) else base
+                val target = when {
+                    locked -> LOCKED_CADENCE_MS
+                    pendingUnlockFlush && consecutiveFailures <= 4 -> minOf(base, 1_500L)
+                    else -> base
+                }
                 val elapsed = (System.currentTimeMillis() - lastTickAt).coerceAtLeast(0L)
                 val wait = if (consecutiveFailures == 0) (target - elapsed).coerceIn(1_000L, target) else target
                 delay(wait)
@@ -482,31 +544,29 @@ class FocusSyncService : Service() {
                 lastTickAt = System.currentTimeMillis()
 
                 try {
-                    var exitLoop = false
                     val prepared = stateMutex.withLock {
-                        if (!machine.shouldRunPeriodicLoop()) {
-                            exitLoop = true
-                            return@withLock null
-                        }
-                        if (tracker.isDeviceLockedOrScreenOff()) {
-                            val now = System.currentTimeMillis()
+                        val now = System.currentTimeMillis()
+                        val lockedNow = tracker.isDeviceLockedOrScreenOff()
+                        if (lockedNow) {
+                            // Continuous mode keeps publishing while locked:
+                            // the partner still sees "Locked · just now" and
+                            // the 24h snapshot keeps advancing.
                             refreshDeviceStats(now)
-                            val payload = machine.onScreenOff(now, tracker.isDeviceInCall())
+                            machine.onScreenOff(now, tracker.isDeviceInCall())
                             prefs.lastScreenTime24hMs = machine.screenTime24hMs
                             publishStatus(now)
-                            startCallMonitor(burstCheck = true)
-                            SyncWatchdogReceiver.cancel(applicationContext)
-                            PresenceAlarmReceiver.scheduleForLock(applicationContext)
-                            exitLoop = true
-                            return@withLock preparePush(payload, PublishPlan(true, true))
+                            preparePush(
+                                machine.buildLivePayload(now, PermissionHelper.hasUsageAccess(applicationContext)),
+                                PublishPlan(writeLive = true, writeUsage = false),
+                            )
+                        } else {
+                            if (!machine.shouldRunPeriodicLoop()) {
+                                machine.onDeviceUnlocked(now, tracker.isDeviceInCall())
+                            }
+                            sampleAndPrepare(forcePush = pendingUnlockFlush, trustUnlocked = false)
                         }
-                        sampleAndPrepare(forcePush = pendingUnlockFlush, trustUnlocked = false)
                     }
                     if (prepared != null) executePreparedPush(prepared)
-                    if (exitLoop) {
-                        cadenceJob = null
-                        break
-                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (t: Throwable) {
@@ -519,9 +579,12 @@ class FocusSyncService : Service() {
     private fun startWatchdogLoop() {
         if (watchdogJob?.isActive == true) return
         watchdogJob = scope.launch {
-            while (isActive && !explicitlyStopped && !machine.isScreenLocked && machine.isSyncEnabled) {
+            while (isActive && !explicitlyStopped && machine.isSyncEnabled) {
                 delay(WATCHDOG_INTERVAL_MS)
-                if (!isActive || explicitlyStopped || machine.isScreenLocked || activeRoomCode == null) break
+                if (!isActive || explicitlyStopped || activeRoomCode == null) break
+                // In continuous mode the watchdog also runs while locked: it is
+                // the safety net for a stalled Firestore listener.
+                if (machine.isScreenLocked && !prefs.liveMode) break
                 runCatching { recoverIfStale() }
             }
         }
@@ -538,7 +601,9 @@ class FocusSyncService : Service() {
         val locked = tracker.isDeviceLockedOrScreenOff()
         val staleMs = lastPushCompletedAtMs == 0L || (now - lastPushCompletedAtMs) >= STALE_THRESHOLD_MS
         if (locked) {
-            SyncWatchdogReceiver.cancel(applicationContext)
+            if (!prefs.liveMode) {
+                SyncWatchdogReceiver.cancel(applicationContext)
+            }
             if (machine.isSyncing() && staleMs) {
                 val prepared = stateMutex.withLock {
                     preparePush(machine.buildLivePayload(now, PermissionHelper.hasUsageAccess(applicationContext)), PublishPlan(true, true))
@@ -566,12 +631,14 @@ class FocusSyncService : Service() {
         if (sample.isScreenLocked) {
             val payload = machine.onScreenOff(now, sample.isInCall)
             publishStatus(now)
-            if (sample.isInCall || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                startCallMonitor(burstCheck = !sample.isInCall)
+            if (!prefs.liveMode) {
+                if (sample.isInCall || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    startCallMonitor(burstCheck = !sample.isInCall)
+                }
+                cadenceJob?.cancel(); cadenceJob = null
+                watchdogJob?.cancel(); watchdogJob = null
+                SyncWatchdogReceiver.cancel(applicationContext)
             }
-            cadenceJob?.cancel(); cadenceJob = null
-            watchdogJob?.cancel(); watchdogJob = null
-            SyncWatchdogReceiver.cancel(applicationContext)
             return preparePush(payload, PublishPlan(true, true))
         }
 
@@ -727,6 +794,39 @@ class FocusSyncService : Service() {
         }
     }
 
+    // ------------------------------------------------------ continuous mode
+
+    /**
+     * Continuous mode ("live mode") keeps a partial wake lock for the whole
+     * session. Without it Android suspends the CPU as soon as the screen goes
+     * off (Doze), the coroutine timers stop firing and the "sync" silently
+     * stops after a few hours — the exact symptom this app was built to kill.
+     *
+     * The lock is released the moment the session ends, so it never outlives
+     * the room.
+     */
+    private fun ensureHoldWakeLock() {
+        val lock = holdWakeLock ?: return
+        val wanted = prefs.liveMode && prefs.hasActiveSession && !explicitlyStopped
+        if (!wanted) {
+            releaseHoldWakeLock()
+            return
+        }
+        runCatching {
+            if (!lock.isHeld) lock.acquire()
+        }
+    }
+
+    private fun releaseHoldWakeLock() {
+        val lock = holdWakeLock ?: return
+        runCatching { if (lock.isHeld) lock.release() }
+    }
+
+    /** Liveness proof for the out-of-process keep-alive alarm. */
+    private fun publishHeartbeat(nowMs: Long) {
+        prefs.serviceHeartbeatAtMs = nowMs
+    }
+
     private fun refreshDeviceStats(nowMs: Long) {
         val battery = tracker.readBatteryStatus()
         val snapshot = tracker.compute24hScreenTimeAndRecents(nowMs)
@@ -759,6 +859,11 @@ class FocusSyncService : Service() {
             lastSyncedAtMs = lastPushCompletedAtMs,
             isOnline = isOnline(),
             hasUsagePermission = PermissionHelper.hasUsageAccess(applicationContext),
+            liveMode = prefs.liveMode,
+            serviceHeartbeatAtMs = prefs.serviceHeartbeatAtMs,
+            keepAliveTickAtMs = prefs.keepAliveTickAtMs,
+            serviceRestartCount = prefs.serviceRestartCount,
+            lastStopReason = prefs.lastStopReason,
         )
     }
 
@@ -787,6 +892,8 @@ class FocusSyncService : Service() {
                 if (!isActive || explicitlyStopped || !initialized) break
                 try {
                     val now = System.currentTimeMillis()
+                    publishHeartbeat(now)
+                    ensureHoldWakeLock()
                     // Decide under the same mutex the writers use, so the lock
                     // state read is fresh; run the handler outside it.
                     val reconcileToLocked: Boolean? = stateMutex.withLock {
@@ -907,17 +1014,37 @@ class FocusSyncService : Service() {
         }
     }
 
-    /** Fix #8: signing out stops the engine and cancels recovery. */
+    /**
+     * Fix #8 (sign-out stops the engine) WITHOUT the restart race.
+     *
+     * `currentUser == null` is ambiguous: it is a real sign-out, but it is
+     * also what a freshly (re)started process sees for a short moment while
+     * the Firebase SDK restores the persisted session from disk. The old code
+     * treated that transient null as a sign-out, wiped the room session and
+     * killed the engine — which is exactly how "the app stops after a few
+     * hours and never comes back" happened after an OEM process kill.
+     *
+     * Now a null user only tears the engine down after a grace period, and a
+     * restored user always clears the sign-out marker.
+     */
     private fun observeAuthState() {
         authObserverJob?.cancel()
         authObserverJob = scope.launch {
             val auth = FirebaseAuth.getInstance()
             auth.addAuthStateListener { instance ->
-                if (instance.currentUser == null && initialized) {
-                    scope.launch {
-                        prefs.clearSession()
-                        stopAndTeardown()
-                    }
+                val user = instance.currentUser
+                if (user != null) {
+                    prefs.signedOutAtMs = 0L
+                    return@addAuthStateListener
+                }
+                authGraceJob?.cancel()
+                authGraceJob = scope.launch {
+                    delay(AUTH_GRACE_MS)
+                    if (FirebaseAuth.getInstance().currentUser != null) return@launch
+                    if (!initialized) return@launch
+                    prefs.clearSession()
+                    prefs.signedOutAtMs = System.currentTimeMillis()
+                    stopAndTeardown("auth")
                 }
             }
         }
@@ -1011,7 +1138,7 @@ class FocusSyncService : Service() {
 
     // -------------------------------------------------------------- teardown
 
-    private fun stopAndTeardown() {
+    private fun stopAndTeardown(reason: String = "stopped") {
         explicitlyStopped = true
         unlockRecheckJob?.cancel(); unlockRecheckJob = null
         callMonitorJob?.cancel(); callMonitorJob = null
@@ -1022,9 +1149,14 @@ class FocusSyncService : Service() {
         controlObserverJob?.cancel(); controlObserverJob = null
         releaseObserverJob?.cancel(); releaseObserverJob = null
         blockObserverJob?.cancel(); blockObserverJob = null
+        authGraceJob?.cancel(); authGraceJob = null
+        releaseHoldWakeLock()
         SyncWatchdogReceiver.cancel(applicationContext)
         PresenceAlarmReceiver.cancel(applicationContext)
+        KeepAliveReceiver.cancel(applicationContext)
         SyncKeepAliveWorker.cancelAll(applicationContext)
+        prefs.lastStopReason = reason
+        prefs.servicePid = 0
         SyncStatusBridge.update(running = false, roomCode = "")
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
@@ -1051,6 +1183,7 @@ class FocusSyncService : Service() {
         super.onTaskRemoved(rootIntent)
         if (!explicitlyStopped && prefs.hasActiveSession) {
             PresenceAlarmReceiver.ensureScheduled(applicationContext)
+            KeepAliveReceiver.schedule(applicationContext, 20_000L)
             SyncKeepAliveWorker.scheduleImmediateRecovery(applicationContext)
             SyncKeepAliveWorker.schedulePeriodic(applicationContext)
             if (!tracker.isDeviceLockedOrScreenOff()) {
@@ -1072,6 +1205,7 @@ class FocusSyncService : Service() {
         networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
         networkCallback = null
         runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        releaseHoldWakeLock()
         selfTickJob?.cancel(); selfTickJob = null
         scope.cancel()
         initialized = false
@@ -1080,6 +1214,9 @@ class FocusSyncService : Service() {
             // Defensive presence re-arm: the alarm lives in AlarmManager, so
             // it survives even if the whole process dies right here.
             PresenceAlarmReceiver.ensureScheduled(applicationContext)
+            // The keep-alive alarm is the only recovery path that survives the
+            // process: re-arm it before this process disappears.
+            KeepAliveReceiver.schedule(applicationContext, 20_000L)
             SyncKeepAliveWorker.scheduleImmediateRecovery(applicationContext)
             SyncKeepAliveWorker.schedulePeriodic(applicationContext)
             if (!tracker.isDeviceLockedOrScreenOff()) {
@@ -1114,6 +1251,18 @@ class FocusSyncService : Service() {
         private const val WAKE_LOCK_MS = 10_000L
         private const val PUSH_TIMEOUT_MS = 7_500L
 
+        /** Continuous-mode cadence while the screen is off: cheap but alive. */
+        private const val LOCKED_CADENCE_MS = 30_000L
+
+        /** Cadence tick while the user (or the partner) paused the sync. */
+        private const val PAUSED_TICK_MS = 10_000L
+
+        /**
+         * Grace period for a null Firebase user. A restarted process sees
+         * null for a moment while the persisted session is restored.
+         */
+        private const val AUTH_GRACE_MS = 15_000L
+
         const val ACTION_START_SYNC = "com.p7studio.pixora.ACTION_START_SYNC"
         const val ACTION_RECOVER_SYNC = "com.p7studio.pixora.ACTION_RECOVER_SYNC"
         const val ACTION_CHECK_UNLOCK = "com.p7studio.pixora.ACTION_CHECK_UNLOCK"
@@ -1142,6 +1291,7 @@ class FocusSyncService : Service() {
         fun stop(context: Context) {
             SyncWatchdogReceiver.cancel(context)
             PresenceAlarmReceiver.cancel(context)
+            KeepAliveReceiver.cancel(context)
             SyncKeepAliveWorker.cancelAll(context)
             runCatching { context.stopService(Intent(context, FocusSyncService::class.java)) }
             SyncStatusBridge.update(running = false, roomCode = "")
