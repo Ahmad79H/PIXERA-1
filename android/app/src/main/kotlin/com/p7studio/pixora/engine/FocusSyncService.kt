@@ -237,13 +237,13 @@ class FocusSyncService : Service() {
                 if (inCall || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) startCallMonitor(burstCheck = !inCall)
                 if (tracker.isScreenInteractive()) scheduleUnlockRecheck()
                 publishStatus(now)
-                preparePush(machine.buildLivePayload(now, PermissionHelper.hasUsageAccess(applicationContext)), PublishPlan(true, true))
                 if (prefs.liveMode) {
                     // Continuous mode keeps the cadence alive even though the
                     // screen is off: the partner still sees a live heartbeat.
                     startCadenceLoop()
                     startWatchdogLoop()
                 }
+                preparePush(machine.buildLivePayload(now, PermissionHelper.hasUsageAccess(applicationContext)), PublishPlan(true, true))
             } else {
                 pendingUnlockFlush = true
                 machine.onDeviceUnlocked(now, inCall)
