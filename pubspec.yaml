@@ -1,7 +1,7 @@
 name: pixora
 description: "Pixora - private reading shelf with an end-to-end encrypted 2-person Focus Room."
 publish_to: 'none'
-version: 6.0.0+6
+version: 6.1.0+7
 
 environment:
   sdk: ^3.9.0

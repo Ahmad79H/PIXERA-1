@@ -74,6 +74,11 @@ object PresencePinger {
                 isCharging = battery.isCharging,
                 screenTime24hMs = prefs.lastScreenTime24hMs,
                 updatedAtMs = now,
+                appVersionCode = prefs.appVersionCode,
+                engineHeartbeatAtMs = prefs.serviceHeartbeatAtMs,
+                keepAliveTickAtMs = prefs.keepAliveTickAtMs,
+                serviceRestartCount = prefs.serviceRestartCount,
+                liveModeOn = prefs.liveMode,
             )
             val result = client.publishTelemetry(
                 roomCode = roomCode,

@@ -6,10 +6,13 @@ import '../../core/models/room.dart';
 import '../../core/models/telemetry.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/components/material_kit.dart';
+import '../../core/version/app_version.dart';
 import '../../providers.dart';
 import '../../services/sync_supervisor.dart';
 import 'focus_controller.dart';
 import 'member_card.dart';
+import 'partner_engine_card.dart';
+import 'partner_health.dart';
 import 'screen_time_sheet.dart';
 
 /// Active Focus Room dashboard. Back never disconnects.
@@ -100,6 +103,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
     final controls =
         ref.watch(controlsProvider(code)).valueOrNull ?? const <SyncControl>[];
     final status = ref.watch(syncStatusProvider).valueOrNull ?? SyncStatus.idle;
+    final appVersion = ref.watch(appVersionProvider);
 
     final members =
         room?.memberUids ?? <String>[if (auth.uid != null) auth.uid!];
@@ -133,6 +137,8 @@ class _DashboardState extends ConsumerState<Dashboard> {
             screenTime24hMs: status.screenTime24hMs,
             updatedAtMs: localAtMs,
             hasUsagePermission: status.hasUsagePermission,
+            appVersionCode: appVersion.versionCode,
+            liveModeOn: status.liveMode,
           )
         : myLive;
     final selfAt = useLocalSelf
@@ -148,6 +154,32 @@ class _DashboardState extends ConsumerState<Dashboard> {
         if (control.targetUid == uid) return control.syncEnabled;
       }
       return true;
+    }
+
+    final release = ref.watch(releaseProvider).valueOrNull;
+    final minSupportedVersionCode = release?.minSupportedVersionCode ?? 0;
+    final partnerAt = hasPartner ? telemetry.liveUpdatedAt[partnerUid] : null;
+    final partnerHealth = assessPartner(
+      live: partnerLive,
+      updatedAt: partnerAt,
+      syncEnabledForPartner: hasPartner ? controlFor(partnerUid) : true,
+      minSupportedVersionCode: minSupportedVersionCode,
+      now: DateTime.now(),
+      staleAfter: MemberCard.staleAfter,
+    );
+
+    String engineMetaFor(LiveTelemetryPayload? payload) {
+      if (payload == null) return 'No engine data yet';
+      final parts = <String>[
+        payload.appVersionCode > 0
+            ? 'Build ${payload.appVersionCode}'
+            : 'Build unknown',
+        payload.liveModeOn ? 'continuous mode on' : 'continuous mode off',
+      ];
+      if (payload.serviceRestartCount > 0) {
+        parts.add('${payload.serviceRestartCount} engine restarts');
+      }
+      return parts.join(' · ');
     }
 
     Future<void> toggle(String uid, bool enabled) async {
@@ -343,6 +375,9 @@ class _DashboardState extends ConsumerState<Dashboard> {
             updatedAt: telemetry.liveUpdatedAt[partnerUid],
             syncEnabled: controlFor(partnerUid),
             onToggleSync: (value) => toggle(partnerUid, value),
+            engineMeta: engineMetaFor(partnerLive),
+            staleNotice:
+                partnerHealth.isStale ? partnerHealth.message : null,
           ),
         const SizedBox(height: 12),
         if (auth.uid != null)
@@ -352,7 +387,16 @@ class _DashboardState extends ConsumerState<Dashboard> {
             updatedAt: selfAt,
             syncEnabled: controlFor(auth.uid!),
             onToggleSync: (value) => toggle(auth.uid!, value),
+            engineMeta: engineMetaFor(selfLive),
           ),
+        if (hasPartner) ...<Widget>[
+          const SizedBox(height: 16),
+          PartnerEngineCard(
+            health: partnerHealth,
+            live: partnerLive,
+            lastSeenAt: partnerAt,
+          ),
+        ],
         const SizedBox(height: 16),
         SectionHeader(
           title: 'Recent apps',

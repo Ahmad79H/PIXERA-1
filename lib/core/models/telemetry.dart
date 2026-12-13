@@ -16,6 +16,11 @@ class LiveTelemetryPayload {
     this.isCharging = false,
     this.screenTime24hMs = 0,
     this.updatedAtMs = 0,
+    this.appVersionCode = 0,
+    this.engineHeartbeatAtMs = 0,
+    this.keepAliveTickAtMs = 0,
+    this.serviceRestartCount = 0,
+    this.liveModeOn = false,
   });
 
   final String packageName;
@@ -29,6 +34,16 @@ class LiveTelemetryPayload {
   final bool isCharging;
   final int screenTime24hMs;
   final int updatedAtMs;
+
+  /// Engine health, added in build 7.
+  ///
+  /// Lets the partner tell an outdated app from a killed process from a
+  /// paused sync instead of showing a bare "Stale" label.
+  final int appVersionCode;
+  final int engineHeartbeatAtMs;
+  final int keepAliveTickAtMs;
+  final int serviceRestartCount;
+  final bool liveModeOn;
 
   bool get hasApp => packageName.isNotEmpty;
 
@@ -44,6 +59,11 @@ class LiveTelemetryPayload {
     bool? isCharging,
     int? screenTime24hMs,
     int? updatedAtMs,
+    int? appVersionCode,
+    int? engineHeartbeatAtMs,
+    int? keepAliveTickAtMs,
+    int? serviceRestartCount,
+    bool? liveModeOn,
   }) {
     return LiveTelemetryPayload(
       packageName: packageName ?? this.packageName,
@@ -57,6 +77,11 @@ class LiveTelemetryPayload {
       isCharging: isCharging ?? this.isCharging,
       screenTime24hMs: screenTime24hMs ?? this.screenTime24hMs,
       updatedAtMs: updatedAtMs ?? this.updatedAtMs,
+      appVersionCode: appVersionCode ?? this.appVersionCode,
+      engineHeartbeatAtMs: engineHeartbeatAtMs ?? this.engineHeartbeatAtMs,
+      keepAliveTickAtMs: keepAliveTickAtMs ?? this.keepAliveTickAtMs,
+      serviceRestartCount: serviceRestartCount ?? this.serviceRestartCount,
+      liveModeOn: liveModeOn ?? this.liveModeOn,
     );
   }
 

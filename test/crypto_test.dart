@@ -97,6 +97,25 @@ void main() {
       expect(decoded2.batteryPercent, 78);
     });
 
+    test('live payload carries the engine health fields', () {
+      const payload = LiveTelemetryPayload(
+        packageName: 'com.whatsapp',
+        appVersionCode: 7,
+        engineHeartbeatAtMs: 1700000010000,
+        keepAliveTickAtMs: 1700000005000,
+        serviceRestartCount: 3,
+        liveModeOn: true,
+      );
+      final decoded = FolioCrypto.decodeLivePayload(
+        FolioCrypto.encodeLivePayload(payload),
+      );
+      expect(decoded.appVersionCode, 7);
+      expect(decoded.engineHeartbeatAtMs, 1700000010000);
+      expect(decoded.keepAliveTickAtMs, 1700000005000);
+      expect(decoded.serviceRestartCount, 3);
+      expect(decoded.liveModeOn, isTrue);
+    });
+
     test('live payload clamps out of range values', () {
       final payload = LiveTelemetryPayload(
         packageName: 'x' * 200,

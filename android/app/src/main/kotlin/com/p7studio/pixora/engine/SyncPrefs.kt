@@ -2,6 +2,7 @@ package com.p7studio.pixora.engine
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 
 /**
  * Native session store. Kept independent from the Dart-side stores because the
@@ -77,6 +78,23 @@ class SyncPrefs(context: Context) {
     var releaseDownloadUrl: String
         get() = prefs.getString(KEY_DOWNLOAD_URL, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_DOWNLOAD_URL, value).apply()
+
+    /**
+     * Installed build number of this app (7 for `6.1.0+7`).
+     *
+     * It is published with every live slot so the partner can see that a
+     * stale card comes from an outdated app, not from a broken room.
+     */
+    val appVersionCode: Int = runCatching {
+        val app = context.applicationContext
+        val info = app.packageManager.getPackageInfo(app.packageName, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode
+        }
+    }.getOrDefault(0)
 
     /** Cached usage history so a restarted service resumes with real durations. */
     var cachedUsageJson: String?

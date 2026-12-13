@@ -16,6 +16,8 @@ class MemberCard extends StatelessWidget {
     this.isPartner = false,
     this.syncEnabled = true,
     this.onToggleSync,
+    this.engineMeta,
+    this.staleNotice,
   });
 
   final String title;
@@ -24,6 +26,12 @@ class MemberCard extends StatelessWidget {
   final bool isPartner;
   final bool syncEnabled;
   final ValueChanged<bool>? onToggleSync;
+
+  /// One-line engine summary, e.g. "Build 7 · continuous mode on".
+  final String? engineMeta;
+
+  /// Why the card is stale. Shown only while the data is stale.
+  final String? staleNotice;
 
   static const Duration staleAfter = Duration(seconds: 60);
 
@@ -117,6 +125,37 @@ class MemberCard extends StatelessWidget {
               ),
             ],
           ),
+          if (engineMeta != null) ...<Widget>[
+            const SizedBox(height: 6),
+            Text(
+              engineMeta!,
+              style: TextStyle(fontSize: 11, color: palette.inkSoft),
+            ),
+          ],
+          if (staleNotice != null) ...<Widget>[
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(
+                  Icons.warning_amber_rounded,
+                  size: 14,
+                  color: palette.warning,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    staleNotice!,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.4,
+                      color: palette.warning,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (onToggleSync != null) ...<Widget>[
             const SizedBox(height: 6),
             Row(

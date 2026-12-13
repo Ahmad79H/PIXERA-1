@@ -92,7 +92,12 @@ object FolioCrypto {
         append("\"batteryPercent\":").append(payload.batteryPercent.coerceIn(-1, 100)).append(',')
         append("\"isCharging\":").append(payload.isCharging).append(',')
         append("\"screenTime24hMs\":").append(payload.screenTime24hMs.coerceAtLeast(0L)).append(',')
-        append("\"updatedAtMs\":").append(payload.updatedAtMs.coerceAtLeast(0L))
+        append("\"updatedAtMs\":").append(payload.updatedAtMs.coerceAtLeast(0L)).append(',')
+        append("\"appVersionCode\":").append(payload.appVersionCode.coerceAtLeast(0)).append(',')
+        append("\"engineHeartbeatAtMs\":").append(payload.engineHeartbeatAtMs.coerceAtLeast(0L)).append(',')
+        append("\"keepAliveTickAtMs\":").append(payload.keepAliveTickAtMs.coerceAtLeast(0L)).append(',')
+        append("\"serviceRestartCount\":").append(payload.serviceRestartCount.coerceAtLeast(0)).append(',')
+        append("\"liveModeOn\":").append(payload.liveModeOn)
         append('}')
     }
 
@@ -176,6 +181,20 @@ data class LiveTelemetryPayload(
     val isCharging: Boolean = false,
     val screenTime24hMs: Long = 0L,
     val updatedAtMs: Long = 0L,
+    /**
+     * Engine health, added in build 7.
+     *
+     * The partner used to see a bare "Stale · 28m" with no way to tell an
+     * outdated app from a killed process from a paused sync. These fields make
+     * the partner's side self-explanatory: which build is running, whether the
+     * engine heartbeat is current, how often it had to be resurrected and
+     * whether continuous mode is on.
+     */
+    val appVersionCode: Int = 0,
+    val engineHeartbeatAtMs: Long = 0L,
+    val keepAliveTickAtMs: Long = 0L,
+    val serviceRestartCount: Int = 0,
+    val liveModeOn: Boolean = false,
 )
 
 data class RecentAppUsage(

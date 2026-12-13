@@ -672,8 +672,18 @@ class FocusSyncService : Service() {
         val members = if (uid in memberUids) memberUids else memberUids + uid
         val recent = if (plan.writeUsage) machine.orderedRecentApps() else emptyList()
         val apps24h = if (plan.writeUsage) machine.ordered24hApps() else emptyList()
-        if (plan.writeUsage) saveCachedHistory(recent, payload.updatedAtMs, payload.screenTime24hMs, apps24h)
-        return PreparedPush(room, password, uid, members, payload, plan, recent, apps24h)
+        // Stamp the engine health into every live slot: the partner then knows
+        // which build is running and whether the engine is alive, instead of
+        // staring at a bare "Stale" label.
+        val enriched = payload.copy(
+            appVersionCode = prefs.appVersionCode,
+            engineHeartbeatAtMs = prefs.serviceHeartbeatAtMs,
+            keepAliveTickAtMs = prefs.keepAliveTickAtMs,
+            serviceRestartCount = prefs.serviceRestartCount,
+            liveModeOn = prefs.liveMode,
+        )
+        if (plan.writeUsage) saveCachedHistory(recent, enriched.updatedAtMs, enriched.screenTime24hMs, apps24h)
+        return PreparedPush(room, password, uid, members, enriched, plan, recent, apps24h)
     }
 
     /** Fix #7 (single flight) + #6 (connectivity gate, latest state wins). */

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/models/telemetry.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/components/material_kit.dart';
+import '../../core/version/app_version.dart';
 import '../../providers.dart';
 
 /// Native, resumable reliability controls. No notification permission is needed
@@ -220,6 +221,7 @@ class _BackgroundGuaranteeCardState extends ConsumerState<BackgroundGuaranteeCar
     }
     final heartbeat = native.heartbeatAge;
     final keepAlive = native.keepAliveAge;
+    final appVersion = ref.watch(appVersionProvider);
     return GlassCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,6 +241,16 @@ class _BackgroundGuaranteeCardState extends ConsumerState<BackgroundGuaranteeCar
             style: TextStyle(fontSize: 12.5, height: 1.5, color: palette.inkSoft),
           ),
           const SizedBox(height: 12),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.badge_outlined),
+            title: const Text('Installed build'),
+            subtitle: Text(
+              'Build ${appVersion.versionCode}'
+              '${appVersion.versionName.isEmpty ? '' : ' (${appVersion.versionName})'}'
+              ' — build 7 and newer carry the background guarantee.',
+            ),
+          ),
           SwitchListTile.adaptive(
             contentPadding: EdgeInsets.zero,
             title: const Text('Continuous background sync'),

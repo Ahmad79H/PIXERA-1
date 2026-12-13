@@ -168,6 +168,32 @@ a queue of stale ticks).
 Settings → *Sync reliability* shows the live proof of life: engine heartbeat age, keep-alive age,
 how many times the engine had to be resurrected, and why it stopped the last time.
 
+### Seeing why a partner went stale (build 7)
+
+Before build 7 a frozen partner card only said `Stale · 28m`, which is impossible to act on: an
+outdated app, a killed process, a paused sync and a disabled continuous mode all look identical.
+
+Every live slot now carries the publisher's own health — app build, engine heartbeat, keep-alive
+tick, engine restart count and whether continuous mode is on — so the viewer can name the cause:
+
+| Signal in the slot | What the partner card says |
+| --- | --- |
+| Build number < `minSupportedVersionCode` | "Partner runs build 6. Build 7+ is required for background sync." |
+| Sync control switched off by the viewer | "You paused this partner's sync, so nothing is being published." |
+| `liveModeOn == false` | "Partner has continuous mode off, so their card only updates while their screen is on." |
+| Current build, no heartbeat | "Partner's engine stopped publishing. Ask them to reopen Pixora and turn off battery optimisation." |
+
+The dashboard also shows a **Partner engine** card with the build, continuous-mode state, age of the
+last publish, restart count and keep-alive age, and the permission gate now lists the OEM steps
+(Samsung "Never sleeping apps", Xiaomi/Oppo autostart, Huawei app launch) that still kill the
+engine even on a current build.
+
+The old slot format is still readable, so a partner on build 6 simply shows "Build unknown" and the
+generic hint. The publisher can close the gap with the forced-update gate: *Developer panel →
+Broadcast update* publishes `app_config/release` with `minSupportedVersionCode`, `forceUpdate` and
+the download URL, and the native engine treats a mandatory update as a reason to stop rather than
+to pretend the room is alive.
+
 ### Hard limits (no app can beat these)
 
 - **Force stop / "Clear app data"** from Android settings kills the service *and* cancels its

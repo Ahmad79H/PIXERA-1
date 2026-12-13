@@ -61,6 +61,15 @@ class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBin
     });
   }
 
+  /// Some ROMs have no auto-start screen; the written steps stay valid.
+  Future<void> _tryOpen(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (_) {
+      // Intentionally ignored: the manual instructions above cover this case.
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -118,6 +127,72 @@ class _PermissionGateState extends ConsumerState<PermissionGate> with WidgetsBin
             await _refresh();
           },
         ),        const SizedBox(height: 12),
+        GlassCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              const MonoLabel('Keep the app alive'),
+              const SizedBox(height: 8),
+              Text(
+                'Android makers freeze apps in the background. That is the one '
+                'thing that can still stop a room after hours, so give Pixora '
+                'these exemptions on this phone:',
+                style: TextStyle(fontSize: 12.5, height: 1.5, color: palette.inkSoft),
+              ),
+              const SizedBox(height: 8),
+              ...<String>[
+                'Samsung One UI: Battery → Background usage limits → Never '
+                    'sleeping apps → add Pixora. Also turn off "Put unused '
+                    'apps to sleep" and "Remove apps that are never used".',
+                'Xiaomi / Oppo / Vivo: Apps → Autostart → enable Pixora.',
+                'Huawei: Apps → App launch → Pixora → enable all three '
+                    'toggles (Auto-launch, Secondary launch, Run in background).',
+                'Keep "Unrestricted battery" granted above, and leave the '
+                    'continuous background sync switch on.',
+              ].map(
+                (tip) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Icon(Icons.arrow_right_rounded, size: 15, color: palette.inkSoft),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          tip,
+                          style: TextStyle(fontSize: 12, height: 1.45, color: palette.ink),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _tryOpen(
+                        () => ref.read(syncServiceProvider).openAppDetailsSettings(),
+                      ),
+                      child: const Text('App settings'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => _tryOpen(
+                        () => ref.read(syncServiceProvider).openAutoStartSettings(),
+                      ),
+                      child: const Text('Auto-start'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
         GlassCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

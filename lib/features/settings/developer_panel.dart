@@ -16,15 +16,28 @@ class DeveloperPanelScreen extends ConsumerStatefulWidget {
 }
 
 class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
-  final _versionCode = TextEditingController();
-  final _versionName = TextEditingController();
-  final _notes = TextEditingController();
-  final _url = TextEditingController();
+  final _versionCode = TextEditingController(text: '7');
+  final _versionName = TextEditingController(text: '6.1.0');
+  final _notes = TextEditingController(
+    text:
+        'Background sync reliability: engine health is now visible to your '
+        'partner, stale cards explain themselves, and the keep-alive alarm is '
+        'un-throttleable.',
+  );
+  final _url = TextEditingController(
+    text:
+        'https://github.com/Ahmad79H/PIXERA-1/releases/download/'
+        'v0.1.1-partner-diagnostics/pixora-app-release.apk',
+  );
+  final _minSupported = TextEditingController(text: '7');
+  final _forceMessage = TextEditingController(
+    text: 'Update required: background sync needs build 7 or newer.',
+  );
   final _adTitle = TextEditingController();
   final _adMessage = TextEditingController();
   final _adCta = TextEditingController();
   final _adUrl = TextEditingController();
-  bool _force = false;
+  bool _force = true;
   bool _stopped = false;
   bool _busy = false;
   String? _error;
@@ -33,7 +46,16 @@ class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
   @override
   void dispose() {
     for (final c in <TextEditingController>[
-      _versionCode, _versionName, _notes, _url, _adTitle, _adMessage, _adCta, _adUrl,
+      _versionCode,
+      _versionName,
+      _notes,
+      _url,
+      _minSupported,
+      _forceMessage,
+      _adTitle,
+      _adMessage,
+      _adCta,
+      _adUrl,
     ]) {
       c.dispose();
     }
@@ -66,6 +88,9 @@ class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
         releaseNotes: _notes.text,
         forceUpdate: _force,
         databaseStopped: _stopped,
+        minSupportedVersionCode:
+            int.tryParse(_minSupported.text.trim()) ?? 0,
+        forceMessage: _forceMessage.text,
       );
       setState(() => _info = 'Release broadcast published.');
     } catch (e) {
@@ -184,6 +209,22 @@ class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
           TextField(controller: _url, decoration: const InputDecoration(hintText: 'https:// download URL (optional)')),
           const SizedBox(height: 10),
           TextField(controller: _notes, maxLines: 3, decoration: const InputDecoration(hintText: 'Release notes / message')),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _minSupported,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(
+              hintText: 'Min supported version code (blocks older builds)',
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _forceMessage,
+            decoration: const InputDecoration(
+              hintText: 'Message shown when an update is mandatory',
+            ),
+          ),
+          const SizedBox(height: 10),
           SwitchListTile(value: _force, onChanged: (v) => setState(() => _force = v), title: const Text('Force update')),
           SwitchListTile(value: _stopped, onChanged: (v) => setState(() => _stopped = v), title: const Text('Stop database access')),
           const SizedBox(height: 6),

@@ -182,7 +182,12 @@ class FolioCrypto {
       ..write('"batteryPercent":${p.batteryPercent.clamp(-1, 100)},')
       ..write('"isCharging":${p.isCharging},')
       ..write('"screenTime24hMs":${_clampInt(p.screenTime24hMs)},')
-      ..write('"updatedAtMs":${_clampInt(p.updatedAtMs)}')
+      ..write('"updatedAtMs":${_clampInt(p.updatedAtMs)},')
+      ..write('"appVersionCode":${p.appVersionCode < 0 ? 0 : p.appVersionCode},')
+      ..write('"engineHeartbeatAtMs":${_clampInt(p.engineHeartbeatAtMs)},')
+      ..write('"keepAliveTickAtMs":${_clampInt(p.keepAliveTickAtMs)},')
+      ..write('"serviceRestartCount":${p.serviceRestartCount < 0 ? 0 : p.serviceRestartCount},')
+      ..write('"liveModeOn":${p.liveModeOn}')
       ..write('}');
     return buffer.toString();
   }
@@ -203,6 +208,11 @@ class FolioCrypto {
       isCharging: asBool('isCharging', false),
       screenTime24hMs: asInt('screenTime24hMs', 0).clamp(0, 1 << 62),
       updatedAtMs: asInt('updatedAtMs', 0).clamp(0, 1 << 62),
+      appVersionCode: asInt('appVersionCode', 0).clamp(0, 100000),
+      engineHeartbeatAtMs: asInt('engineHeartbeatAtMs', 0).clamp(0, 1 << 62),
+      keepAliveTickAtMs: asInt('keepAliveTickAtMs', 0).clamp(0, 1 << 62),
+      serviceRestartCount: asInt('serviceRestartCount', 0).clamp(0, 100000),
+      liveModeOn: asBool('liveModeOn', false),
     );
   }
 

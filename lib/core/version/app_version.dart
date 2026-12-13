@@ -25,7 +25,7 @@ class AppVersion {
 
   /// Fallback mirror of pubspec.yaml's `version:` suffix. Only consulted when
   /// PackageInfo is unavailable; kept in sync with pubspec by hand.
-  static const int fallbackVersionCode = 6;
+  static const int fallbackVersionCode = 7;
 
   bool get isKnown => versionCode > 0;
 
