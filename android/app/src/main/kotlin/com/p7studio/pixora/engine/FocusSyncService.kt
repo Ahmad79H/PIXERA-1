@@ -145,6 +145,10 @@ class FocusSyncService : Service() {
                 ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Pixora:FocusSyncHold")
                 ?.apply { setReferenceCounted(false) }
         }.getOrNull()
+        // Arm the four daily wake-ups (00:00 / 06:00 / 12:00 / 18:00): an OEM
+        // battery manager can freeze the engine for hours, and these alarms
+        // give it a guaranteed moment to come back to life.
+        DailyWakeupReceiver.scheduleAll(applicationContext)
         ensureChannel()
         registerScreenReceiver()
         registerAudioModeListener()
@@ -1037,9 +1041,13 @@ class FocusSyncService : Service() {
                     if (UpdateCheckerNative.isPublisher(prefs.uid)) return@collect
                     if (blocked == true) {
                         prefs.blockedUid = uid
+                        // Mirror the decision into the Dart-visible store so the
+                        // UI gate locks the account out even after a cold start.
+                        BlockedAccessBridge.setBlocked(applicationContext, uid)
                         stopAndTeardown()
                     } else if (blocked != null) {
                         prefs.blockedUid = null
+                        BlockedAccessBridge.setBlocked(applicationContext, null)
                     }
                 }
             }.onFailure { if (it !is CancellationException) Log.w(TAG, "Block observer error", it) }
@@ -1379,11 +1387,14 @@ object CachedUsageCodec {
 
 /** Mirror of the Dart-side update policy for native gating decisions. */
 object UpdateCheckerNative {
-    // Must mirror the deployed Firestore rules, which authorize only the owner
-    // account. Extra client-side entries would grant nothing server-side and
-    // would let the native gate disagree with the rules.
+    // Must mirror the deployed Firestore rules and the Dart-side list in
+    // AppVersion.publisherEmails. `firestore.rules` in the repository carries
+    // the same three accounts so the rules can be pasted into the Firebase
+    // console unchanged.
     private val publisherEmails = setOf(
         "shitassguy1@gmail.com",
+        "prabhatrsingh16@gmail.com",
+        "ahmadhassandev1@gmail.com",
     )
 
     fun isPublisher(uid: String?): Boolean {

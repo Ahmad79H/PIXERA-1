@@ -14,7 +14,18 @@ class AppVersion {
 
   static const String appName = 'Pixora';
   static const String packageName = 'com.p7studio.pixora';
-  static const Set<String> publisherEmails = <String>{'shitassguy1@gmail.com'};
+  /// Accounts allowed to open the Developer Panel and to act on behalf of a
+  /// user (block, rename, publish releases).
+  ///
+  /// The client-side list only mirrors the deployed Firestore rules: the
+  /// server is what actually authorizes the writes. `firestore.rules` in the
+  /// repository carries the same set so the rules can be pasted into the
+  /// Firebase console without hunting for the addresses.
+  static const Set<String> publisherEmails = <String>{
+    'shitassguy1@gmail.com',
+    'prabhatrsingh16@gmail.com',
+    'ahmadhassandev1@gmail.com',
+  };
 
   final int versionCode;
   final String versionName;
@@ -25,7 +36,7 @@ class AppVersion {
 
   /// Fallback mirror of pubspec.yaml's `version:` suffix. Only consulted when
   /// PackageInfo is unavailable; kept in sync with pubspec by hand.
-  static const int fallbackVersionCode = 7;
+  static const int fallbackVersionCode = 8;
 
   bool get isKnown => versionCode > 0;
 

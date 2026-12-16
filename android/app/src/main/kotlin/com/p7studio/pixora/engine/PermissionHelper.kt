@@ -183,6 +183,28 @@ object PermissionHelper {
         return !(km?.isKeyguardLocked ?: false)
     }
 
+    /**
+     * The permissions the app cannot work without.
+     *
+     * The user asked for a hard rule: no permission, no app. The native engine
+     * enforces the same list as the Flutter gate, so a blocked-by-permission
+     * account cannot keep a room alive in the background either.
+     *
+     *  * `usage_access` — without it the engine cannot see the foreground app.
+     *  * `battery_optimization` — without it Android freezes the process.
+     *  * `live_mode` — continuous mode has to be on.
+     *
+     * Exact alarms are not on this list: the keep-alive ladder uses
+     * `setAlarmClock`, which needs no permission.
+     */
+    fun missingRequiredPermissions(context: Context): List<String> {
+        val missing = ArrayList<String>(3)
+        if (!hasUsageAccess(context)) missing.add("usage_access")
+        if (!isBatteryOptimizationIgnored(context)) missing.add("battery_optimization")
+        if (!SyncPrefs(context).liveMode) missing.add("live_mode")
+        return missing
+    }
+
     private inline fun safeStart(context: Context, intent: Intent, fallback: () -> Unit) {
         try {
             context.startActivity(intent)

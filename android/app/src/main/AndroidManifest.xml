@@ -72,6 +72,16 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".engine.DailyWakeupReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.p7studio.pixora.ACTION_DAILY_WAKEUP" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />

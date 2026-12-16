@@ -198,6 +198,24 @@ class SyncService {
 
   Future<void> openAppDetailsSettings() => _invokeVoid('openAppDetails');
 
+  /// Arms the four daily wake-ups (00:00 / 06:00 / 12:00 / 18:00).
+  ///
+  /// They revive the engine when an OEM battery manager froze it for hours.
+  /// The native side schedules them as system alarms, so they survive the app
+  /// being killed and are re-armed after a reboot.
+  Future<bool> setDailyWakeups(bool enabled) async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>(
+            'setDailyWakeups',
+            <String, Object?>{'enabled': enabled},
+          ) ??
+          false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Re-arms the out-of-process keep-alive alarm immediately.
   Future<bool> keepAliveNow() async {
     if (!isPlatformSupported) return false;

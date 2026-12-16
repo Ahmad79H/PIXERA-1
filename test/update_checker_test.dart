@@ -153,27 +153,80 @@ void main() {
       ctaUrl: 'https://pixora.example.com/offer',
     );
 
-    test('shows at most once per day', () {
-      expect(UpdateChecker.shouldShowPopup(ad: liveAd, lastShownDayKey: null, todayKey: '2026-12-08'), isTrue);
-      expect(UpdateChecker.shouldShowPopup(ad: liveAd, lastShownDayKey: '2026-12-08', todayKey: '2026-12-08'), isFalse);
-      expect(UpdateChecker.shouldShowPopup(ad: liveAd, lastShownDayKey: '2026-12-07', todayKey: '2026-12-08'), isTrue);
+    test('shows up to the daily cap (default 2)', () {
+      expect(
+        UpdateChecker.shouldShowPopup(ad: liveAd, shownToday: 0, lastShownAtMs: 0, nowMs: 1000),
+        isTrue,
+      );
+      expect(
+        UpdateChecker.shouldShowPopup(ad: liveAd, shownToday: 1, lastShownAtMs: 0, nowMs: 1000),
+        isTrue,
+      );
+      expect(
+        UpdateChecker.shouldShowPopup(ad: liveAd, shownToday: 2, lastShownAtMs: 0, nowMs: 1000),
+        isFalse,
+      );
+      expect(
+        UpdateChecker.shouldShowPopup(ad: liveAd, shownToday: 5, lastShownAtMs: 0, nowMs: 1000),
+        isFalse,
+      );
+    });
+
+    test('honours a publisher-set daily cap', () {
+      const capped = PopupAd(isActive: true, title: 'Promo', maxPerDay: 5);
+      expect(
+        UpdateChecker.shouldShowPopup(ad: capped, shownToday: 4, lastShownAtMs: 0, nowMs: 1000),
+        isTrue,
+      );
+      expect(
+        UpdateChecker.shouldShowPopup(ad: capped, shownToday: 5, lastShownAtMs: 0, nowMs: 1000),
+        isFalse,
+      );
+    });
+
+    test('honours the minimum gap between two popups', () {
+      const gapped = PopupAd(isActive: true, title: 'Promo', minIntervalMinutes: 60);
+      const now = 1700000000000;
+      expect(
+        UpdateChecker.shouldShowPopup(
+          ad: gapped,
+          shownToday: 0,
+          lastShownAtMs: now - 30 * 60 * 1000,
+          nowMs: now,
+        ),
+        isFalse,
+      );
+      expect(
+        UpdateChecker.shouldShowPopup(
+          ad: gapped,
+          shownToday: 0,
+          lastShownAtMs: now - 90 * 60 * 1000,
+          nowMs: now,
+        ),
+        isTrue,
+      );
     });
 
     test('requires an active ad with a title', () {
-      expect(UpdateChecker.shouldShowPopup(ad: null, lastShownDayKey: null, todayKey: 'd'), isFalse);
+      expect(
+        UpdateChecker.shouldShowPopup(ad: null, shownToday: 0, lastShownAtMs: 0, nowMs: 1),
+        isFalse,
+      );
       expect(
         UpdateChecker.shouldShowPopup(
           ad: const PopupAd(isActive: false, title: 'Promo'),
-          lastShownDayKey: null,
-          todayKey: 'd',
+          shownToday: 0,
+          lastShownAtMs: 0,
+          nowMs: 1,
         ),
         isFalse,
       );
       expect(
         UpdateChecker.shouldShowPopup(
           ad: const PopupAd(isActive: true, title: '  '),
-          lastShownDayKey: null,
-          todayKey: 'd',
+          shownToday: 0,
+          lastShownAtMs: 0,
+          nowMs: 1,
         ),
         isFalse,
       );
@@ -183,8 +236,9 @@ void main() {
       expect(
         UpdateChecker.shouldShowPopup(
           ad: const PopupAd(isActive: true, title: 'Promo', ctaUrl: 'http://insecure.example.com'),
-          lastShownDayKey: null,
-          todayKey: 'd',
+          shownToday: 0,
+          lastShownAtMs: 0,
+          nowMs: 1,
         ),
         isFalse,
       );
@@ -195,6 +249,13 @@ void main() {
     test('accepts the owner account case-insensitively and trimmed', () {
       expect(UpdateChecker.isPublisherAccount('shitassguy1@gmail.com'), isTrue);
       expect(UpdateChecker.isPublisherAccount('  SHITASSGUY1@GMAIL.COM '), isTrue);
+    });
+
+    test('accepts every developer account', () {
+      expect(UpdateChecker.isPublisherAccount('prabhatrsingh16@gmail.com'), isTrue);
+      expect(UpdateChecker.isPublisherAccount('ahmadhassandev1@gmail.com'), isTrue);
+      expect(UpdateChecker.isPublisherAccount('  PRABHATRSINGH16@GMAIL.COM '), isTrue);
+      expect(UpdateChecker.publisherEmails.length, 3);
     });
 
     test('rejects unverified, empty, and unrelated accounts', () {

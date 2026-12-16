@@ -8,10 +8,11 @@ class UpdateChecker {
 
   /// Publisher accounts allowed to open the Developer Panel.
   ///
-  /// This must mirror the deployed Firestore rules exactly: those rules
-  /// authorize only `shitassguy1@gmail.com`. Keeping extra client-side emails
-  /// in this set granted nothing on the server and only made the client gate
-  /// disagree with the rules, so the legacy AI Studio accounts were removed.
+  /// This mirrors the deployed Firestore rules (see `firestore.rules`): those
+  /// rules authorize the three publisher accounts. If the rules in the Firebase
+  /// console are older than the list here, the client gate would let a
+  /// publisher in and then every write would fail with `permission-denied` —
+  /// the Developer Panel turns that into an explicit "update the rules" hint.
   static const Set<String> publisherEmails = AppInfo.publisherEmails;
 
   static const int maxVersionCode = 100000;
@@ -87,15 +88,28 @@ class UpdateChecker {
     return UpdateCheckState.upToDate(release);
   }
 
+  /// Whether the popup ad may be shown right now.
+  ///
+  /// The publisher sets [PopupAd.maxPerDay] (default 2 popups per local
+  /// calendar day). [shownToday] is the number of popups already shown today
+  /// and [lastShownAtMs] the moment of the last one, so an optional minimum
+  /// gap between two popups can be enforced as well.
   static bool shouldShowPopup({
     required PopupAd? ad,
-    required String? lastShownDayKey,
-    required String todayKey,
+    required int shownToday,
+    required int lastShownAtMs,
+    required int nowMs,
   }) {
     if (ad == null || !ad.isActive) return false;
     if (ad.title.trim().isEmpty) return false;
     if (!isValidUrlOrEmpty(ad.ctaUrl)) return false;
-    return lastShownDayKey != todayKey;
+    final maxPerDay = ad.maxPerDay <= 0 ? PopupAd.defaultMaxPerDay : ad.maxPerDay;
+    if (shownToday >= maxPerDay) return false;
+    if (ad.minIntervalMinutes > 0 && lastShownAtMs > 0) {
+      final elapsedMs = nowMs - lastShownAtMs;
+      if (elapsedMs < ad.minIntervalMinutes * 60 * 1000) return false;
+    }
+    return true;
   }
 }
 

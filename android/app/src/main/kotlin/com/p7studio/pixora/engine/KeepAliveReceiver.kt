@@ -40,6 +40,9 @@ class KeepAliveReceiver : BroadcastReceiver() {
                     // A reboot wipes every alarm and every process: rebuild the
                     // ladder so an active room survives the night.
                     val prefs = SyncPrefs(appContext)
+                    // The daily windows are alarms too, and a reboot wipes
+                    // them: rebuild them together with the keep-alive ladder.
+                    DailyWakeupReceiver.scheduleAll(appContext)
                     if (prefs.hasActiveSession && prefs.signedOutAtMs == 0L) {
                         KeepAliveReceiver.schedule(appContext, 30_000L)
                         FocusSyncService.recover(appContext)

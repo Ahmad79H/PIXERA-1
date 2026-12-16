@@ -181,14 +181,109 @@ final blockedUidProvider = FutureProvider<String?>((ref) async {
   return store.loadBlockedUid();
 });
 
-/// Publisher-only live username registry.
-final usernamesProvider = StreamProvider.autoDispose<List<UsernameEntry>>((ref) {
-  final auth = ref.watch(authControllerProvider);
-  if (!UpdateChecker.isPublisherAccount(auth.email, verified: auth.emailVerified)) {
-    return Stream<List<UsernameEntry>>.value(const <UsernameEntry>[]);
-  }
-  return ref.watch(profileRepositoryProvider).watchUsernames();
+/// The uid that is blocked right now, or null.
+///
+/// Two sources, because neither alone is enough:
+///  * the native engine owns the block observer and mirrors the decision into
+///    the shared preferences (survives a cold start),
+///  * the live status snapshot carries it while the app is open.
+final effectiveBlockedUidProvider = Provider<String?>((ref) {
+  final live = ref.watch(syncStatusProvider).valueOrNull?.blockedUid;
+  final cached = ref.watch(blockedUidProvider).valueOrNull;
+  return live ?? cached;
 });
+
+/// Publisher-only, paginated username registry.
+final usernamesProvider =
+    StateNotifierProvider<UsernamesController, UsernamesState>((ref) {
+  final auth = ref.watch(authControllerProvider);
+  final isPublisher = UpdateChecker.isPublisherAccount(
+    auth.email,
+    verified: auth.emailVerified,
+  );
+  return UsernamesController(
+    ref.watch(profileRepositoryProvider),
+    enabled: isPublisher,
+  );
+});
+
+/// The state of the developer-panel username registry.
+class UsernamesState {
+  const UsernamesState({
+    this.entries = const <UsernameEntry>[],
+    this.loading = true,
+    this.hasMore = false,
+    this.error,
+  });
+
+  final List<UsernameEntry> entries;
+  final bool loading;
+  final bool hasMore;
+  final String? error;
+}
+
+/// Loads the whole registry, page by page.
+///
+/// The old implementation took the first 30 documents of a 100-document
+/// query, so a busy app simply hid most usernames from the developer.
+class UsernamesController extends StateNotifier<UsernamesState> {
+  UsernamesController(this._repo, {bool enabled = true})
+      : super(
+          UsernamesState(
+            loading: enabled,
+            hasMore: false,
+          ),
+        ) {
+    if (enabled) refresh();
+  }
+
+  final UserProfileRepository _repo;
+
+  /// Documents per page.
+  static const int pageSize = 200;
+
+  /// Reloads the registry from the beginning.
+  Future<void> refresh() async {
+    state = const UsernamesState(loading: true, hasMore: false);
+    try {
+      final page = await _repo.fetchUsernames(limit: pageSize);
+      state = UsernamesState(
+        entries: page,
+        loading: false,
+        hasMore: page.length >= pageSize,
+      );
+    } catch (error) {
+      state = UsernamesState(
+        loading: false,
+        error: 'Could not read the username registry: $error',
+      );
+    }
+  }
+
+  /// Appends the next page.
+  Future<void> loadMore() async {
+    if (state.loading || !state.hasMore) return;
+    final last = state.entries.isEmpty ? null : state.entries.last.username;
+    try {
+      final page = await _repo.fetchUsernames(
+        limit: pageSize,
+        startAfterUsername: last,
+      );
+      state = UsernamesState(
+        entries: <UsernameEntry>[...state.entries, ...page],
+        loading: false,
+        hasMore: page.length >= pageSize,
+      );
+    } catch (error) {
+      state = UsernamesState(
+        entries: state.entries,
+        loading: false,
+        hasMore: state.hasMore,
+        error: 'Could not load more usernames: $error',
+      );
+    }
+  }
+}
 
 /// Publisher flag (gates the developer panel).
 final isPublisherProvider = Provider<bool>((ref) {

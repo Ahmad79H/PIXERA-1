@@ -11,13 +11,13 @@ verified is labelled as such.
 | Check | Command | Result |
 |---|---|---|
 | Static analysis | `flutter analyze` | 0 errors, 1 info (`unused_element_parameter` on `_AgeLabel.staleAfter`) |
-| Dart tests | `flutter test` | **48 / 48 passing** |
-| Kotlin unit tests | `./gradlew :app:testDebugUnitTest` | **15 / 15 passing** |
+| Dart tests | `flutter test` | **81 / 81 passing** |
+| Kotlin unit tests | `./gradlew :app:testDebugUnitTest` | **32 / 32 passing** |
 | Release APK | `flutter build apk --release` | Built; see "Release signing" for the certificate |
 | Device run | — | **Unverified.** No Android device or emulator in the build sandbox; the engine's runtime behaviour is reasoned about from code, not observed |
 
-Toolchain actually used: Flutter 3.35.4 / Dart 3.9.2, Gradle 8.12, AGP 8.9.1, Kotlin 2.1.0,
-JDK 17, minSdk 24, targetSdk 35, version `6.0.0+6`.
+Toolchain actually used: Flutter 3.35.7 / Dart 3.9.2, Gradle 8.12, AGP 8.9.1, Kotlin 2.1.0,
+JDK 17, minSdk 24, targetSdk 35, version `6.2.0+8`.
 
 ### Notes on running the Kotlin tests in a constrained sandbox
 
@@ -45,11 +45,26 @@ capabilities: [JAVA_COMPILER]`.
 | Web OAuth client (Google Sign-In) | `623297213169-o1apsplosclv2kcssh5ndln5gnnjkem2.apps.googleusercontent.com` |
 | Firestore database | `(default)` — `FirebaseFirestore.instance` only, never a named DB |
 | Config file | `android/app/google-services.json` (owner-supplied, committed) |
-| Publisher account (matches deployed rules) | `shitassguy1@gmail.com` |
+| Publisher accounts (match the deployed rules) | `shitassguy1@gmail.com`, `prabhatrsingh16@gmail.com`, `ahmadhassandev1@gmail.com` |
 
 No collection, field, document shape or security rule was invented or modified. All paths are
 built in `lib/core/firebase/firestore_refs.dart` and mirrored natively in
 `android/.../engine/FirestoreRoomClient.kt`.
+
+### Firestore rules — one manual step after this build
+
+The repository now ships `firestore.rules`, but **Firestore rules live in the Firebase project,
+not in Git**. The file has to be pasted into the console once:
+
+1. Firebase console → *Firestore Database* → **Rules** tab.
+2. Paste the whole contents of `firestore.rules`.
+3. Publish.
+
+Until that happens the Developer Panel's writes (`app_config`, `usernames`, `users`) are rejected
+with `permission-denied`, and the panel says so in plain words instead of failing silently. The
+rules grant the three publisher accounts above full write access, let every signed-in user read
+and write their own user document, and keep the room/usage payloads readable by the two members
+of a room only.
 
 ## Crypto — wire compatible, vectors verified
 
@@ -91,7 +106,7 @@ native clients.
   partner/self cards, per-member sync toggles, stale marker, 24h screen-time sheet, disconnect.
   The self card prefers the live local engine snapshot; age labels tick every second.
 - `features/settings/` — Profile with debounced username claim, Updates, Developer Panel.
-- `features/gates/` — mandatory update, blocked account, popup ad.
+- `features/gates/` — mandatory update, blocked account, popup ad, app-wide permission checklist.
 - `services/sync_service.dart` — MethodChannel `com.pixora/sync` + EventChannel status stream.
 
 **Kotlin** (`android/app/src/main/kotlin/com/p7studio/pixora/`)
@@ -106,6 +121,10 @@ native clients.
   when session + consent + permissions + auth + gates pass and the device is unlocked.
 - `SyncKeepAliveWorker`, `SyncCadenceStateMachine`, `SyncPrefs`, `SyncMethodChannel`,
   `FirestoreRoomClient`, `FolioCrypto`, `PermissionHelper`, `UsageTelemetryTracker`.
+- `DailySchedule` + `DailyWakeupReceiver` — the four daily wake-ups (00:00, 06:00, 12:00, 18:00),
+  re-armed on every fire, on boot and on package replace.
+- `BlockedAccessBridge` — mirrors the native block decision into the preferences file the Flutter
+  layer reads, so a blocked account is locked out of the whole app and not only of the engine.
 
 ## Release signing
 
@@ -194,6 +213,33 @@ Broadcast update* publishes `app_config/release` with `minSupportedVersionCode`,
 the download URL, and the native engine treats a mandatory update as a reason to stop rather than
 to pretend the room is alive.
 
+### Build 8 — publisher panel, blocked users, daily wake-ups and the app-wide permission gate
+
+Build 8 adds the six publisher-facing behaviours that were missing. Everything below is driven from
+the **Developer Panel** (Settings → Developer panel), which is only reachable by the three
+publisher accounts listed in the backend contract table.
+
+| # | Request | How build 8 does it | Where |
+| --- | --- | --- | --- |
+| 1 | Two more developers get the panel | `AppVersion.publisherEmails` now lists `shitassguy1@gmail.com`, `prabhatrsingh16@gmail.com` and `ahmadhassandev1@gmail.com`; the native engine mirrors the same set in `UpdateCheckerNative` so the gate holds even when no Flutter engine is running | `lib/core/version/app_version.dart`, `engine/UpdateCheckerNative` |
+| 2 | Blocked users cannot use the app at all | The native block observer now mirrors the blocked uid into the preferences the Flutter layer reads, and the status snapshot reports `blockedUid`; a full-screen `BlockedGate` sits above the whole shell, and the native `start()` refuses to run for a blocked uid (`gate:blocked`) | `engine/BlockedAccessBridge.kt`, `engine/FocusSyncService.kt`, `lib/features/gates/` |
+| 3 | Every username visible, editable, blockable | The panel lists every account with its handle and display name, can rename a handle transactionally (collision-checked, old handle document deleted, new one written, user document updated) and can block or unblock with an Active/Blocked pill | `features/settings/profile_repository.dart`, `features/settings/developer_panel.dart` |
+| 4 | Popup ad with a configurable daily limit | The ad carries `maxPerDay` (default **2**) and an optional `minIntervalMinutes`; the panel publishes both, and the popup is re-checked on every resume so the cap holds across foreground cycles | `core/models/release.dart`, `features/settings/update_checker.dart`, `core/session/room_session_store.dart` |
+| 5 | Wake the engine at 00:00, 06:00, 12:00, 18:00 | `DailyWakeupReceiver` fires four times a day, uses `setExactAndAllowWhileIdle` when the exact-alarm permission is granted and falls back to `setAlarmClock` otherwise; it re-arms itself after each fire and after a reboot or an app update, and it only wakes the engine — Android 10+ forbids a background activity start | `engine/DailySchedule.kt`, `engine/DailyWakeupReceiver.kt` |
+| 6 | No app usage without all permissions | A full-screen checklist gate sits above the shell for signed-in non-publishers: usage access, battery-optimisation exemption, notifications, exact alarms, continuous mode and consent must all be granted before any tab is usable; the native `start()` refuses as well | `lib/features/gates/app_permissions.dart`, `lib/features/gates/permissions_gate.dart` |
+
+Two details worth knowing:
+
+- **The block gate used to be dead code.** The native engine wrote the blocked uid into
+  `pixora_sync_prefs`, while the Dart gate read `blocked_access_uid` from the
+  `FlutterSharedPreferences` file — two different stores, so the gate never fired and a blocked
+  user kept using the app. `BlockedAccessBridge` now writes the uid into the store the Dart
+  `shared_preferences` package actually reads (keys are prefixed with `flutter.`), and the live
+  status snapshot carries `blockedUid` as well, so a block takes effect without a restart.
+- **The wake-up schedule is pure logic.** `DailySchedule` has no Android types and is unit
+  tested (6 cases): the next occurrence of each hour, the earliest of the four, and the roll-over
+  to the next day when the current time is exactly on the hour.
+
 ### Hard limits (no app can beat these)
 
 - **Force stop / "Clear app data"** from Android settings kills the service *and* cancels its
@@ -221,6 +267,15 @@ to pretend the room is alive.
 
 ## Known gaps and risks
 
+- **The Firestore rules still have to be pasted into the Firebase console.** Build 8 ships
+  `firestore.rules`, but rules live in the project, not in Git. Until they are published the
+  Developer Panel's writes fail with `permission-denied` (the panel says so explicitly) and the
+  blocked-user, rename and popup features cannot be driven from the panel.
+- **The permission gate is strict by design.** Build 8 refuses to show the app to a signed-in user
+  until usage access, the battery-optimisation exemption, notifications, exact alarms, continuous
+  mode and consent are all granted. A user who declines one of them cannot use Pixora at all —
+  that is the requested behaviour, but it does mean a fresh install looks "broken" until every
+  switch is flipped. The publisher accounts bypass the gate.
 - **Google Sign-In will fail on the generated-key APK.** Firebase's registered Android OAuth
   client was minted for the owner's original keystore SHA-1, and the APK here is signed with a new
   key, so the play-services auth flow raises `ApiException: 10` / `DEVELOPER_ERROR`. It works

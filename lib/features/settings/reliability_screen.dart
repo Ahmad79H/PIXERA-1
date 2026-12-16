@@ -339,6 +339,27 @@ class _BackgroundGuaranteeCardState extends ConsumerState<BackgroundGuaranteeCar
               await ref.read(syncServiceProvider).openAutoStartSettings();
             },
           ),
+          SwitchListTile.adaptive(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Daily wake-ups (00:00 · 06:00 · 12:00 · 18:00)'),
+            subtitle: Text(
+              native.dailyWakeupEnabled
+                  ? 'On: the engine is woken up four times a day, even when the '
+                      'device froze it.'
+                      '${native.nextDailyWakeupAtMs > 0 ? ' Next: ${_formatClock(native.nextDailyWakeupAtMs)}.' : ''}'
+                      '${native.lastDailyWakeupAtMs > 0 ? ' Last: ${_formatClock(native.lastDailyWakeupAtMs)}.' : ''}'
+                  : 'Off: no scheduled wake-ups.',
+            ),
+            value: native.dailyWakeupEnabled,
+            onChanged: _busy
+                ? null
+                : (enabled) async {
+                    setState(() => _busy = true);
+                    await ref.read(syncServiceProvider).setDailyWakeups(enabled);
+                    if (mounted) setState(() => _busy = false);
+                    await _refresh();
+                  },
+          ),
           const Divider(),
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
@@ -402,6 +423,14 @@ class _BackgroundGuaranteeCardState extends ConsumerState<BackgroundGuaranteeCar
     if (age.inSeconds < 60) return '${age.inSeconds}s ago';
     if (age.inMinutes < 60) return '${age.inMinutes}m ago';
     return '${age.inHours}h ago';
+  }
+
+  /// Local wall-clock time, e.g. "06:00".
+  static String _formatClock(int epochMs) {
+    final at = DateTime.fromMillisecondsSinceEpoch(epochMs);
+    final hour = at.hour.toString().padLeft(2, '0');
+    final minute = at.minute.toString().padLeft(2, '0');
+    return '$hour:$minute';
   }
 }
 

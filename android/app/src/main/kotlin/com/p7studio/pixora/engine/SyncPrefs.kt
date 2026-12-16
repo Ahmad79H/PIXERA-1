@@ -80,7 +80,7 @@ class SyncPrefs(context: Context) {
         set(value) = prefs.edit().putString(KEY_DOWNLOAD_URL, value).apply()
 
     /**
-     * Installed build number of this app (7 for `6.1.0+7`).
+     * Installed build number of this app (8 for `6.2.0+8`).
      *
      * It is published with every live slot so the partner can see that a
      * stale card comes from an outdated app, not from a broken room.
@@ -175,6 +175,20 @@ class SyncPrefs(context: Context) {
         get() = prefs.getLong(KEY_LAST_PRESENCE, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_PRESENCE, value).apply()
 
+    /**
+     * The four daily wake-ups (00:00 / 06:00 / 12:00 / 18:00) are armed.
+     *
+     * They revive the engine when an OEM battery manager froze it for hours.
+     */
+    var dailyWakeupEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DAILY_WAKEUP_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_DAILY_WAKEUP_ENABLED, value).apply()
+
+    /** When the last daily wake-up fired. */
+    var lastDailyWakeupAtMs: Long
+        get() = prefs.getLong(KEY_LAST_DAILY_WAKEUP, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_DAILY_WAKEUP, value).apply()
+
     /** Last known 24h screen time so a presence ping never publishes 0. */
     var lastScreenTime24hMs: Long
         get() = prefs.getLong(KEY_LAST_SCREEN_TIME, 0L)
@@ -220,5 +234,7 @@ class SyncPrefs(context: Context) {
         private const val KEY_SIGNED_OUT_AT = "signed_out_at_ms"
         private const val KEY_LAST_PRESENCE = "last_presence_at_ms"
         private const val KEY_LAST_SCREEN_TIME = "last_screen_time_24h_ms"
+        private const val KEY_DAILY_WAKEUP_ENABLED = "daily_wakeup_enabled"
+        private const val KEY_LAST_DAILY_WAKEUP = "last_daily_wakeup_at_ms"
     }
 }

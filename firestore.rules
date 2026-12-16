@@ -1,0 +1,86 @@
+rules_version = '2';
+
+// Pixora Firestore rules.
+//
+// IMPORTANT: these rules are the real authority for the Developer Panel.
+// The client-side publisher list (AppVersion.publisherEmails and the native
+// UpdateCheckerNative mirror) only decides who sees the panel; a write still
+// needs one of the addresses below.
+//
+// To deploy: Firebase console -> Firestore Database -> Rules -> paste this
+// file -> Publish.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // The three developer accounts. Change them here and in
+    // lib/core/version/app_version.dart (and the native mirror in
+    // FocusSyncService.kt) if the owner list changes.
+    function isPublisher() {
+      return request.auth != null
+        && request.auth.token.email is string
+        && (request.auth.token.email.lower() == 'shitassguy1@gmail.com'
+            || request.auth.token.email.lower() == 'prabhatrsingh16@gmail.com'
+            || request.auth.token.email.lower() == 'ahmadhassandev1@gmail.com');
+    }
+
+    function isSelf(uid) {
+      return request.auth != null && request.auth.uid == uid;
+    }
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // ---- app_config -----------------------------------------------------
+    // Every client reads the release gate and the popup ad; only a publisher
+    // may broadcast a new one.
+    match /app_config/{doc} {
+      allow read: if signedIn();
+      allow write: if isPublisher();
+    }
+
+    // ---- users ----------------------------------------------------------
+    // A user reads and writes their own profile. A publisher reads every
+    // profile (the Developer Panel shows the registry) and may block, unblock
+    // and rename any user.
+    match /users/{uid} {
+      allow get: if isSelf(uid) || isPublisher();
+      allow list: if isPublisher();
+      allow create, update: if isSelf(uid) || isPublisher();
+      allow delete: if isPublisher();
+    }
+
+    // ---- usernames ------------------------------------------------------
+    // The handle directory is public for lookups (availability check), but
+    // only a publisher may enumerate it.
+    match /usernames/{handle} {
+      allow get: if signedIn();
+      allow list: if isPublisher();
+      allow create: if signedIn();
+      allow update, delete: if isPublisher()
+        || (signedIn() && resource.data.uid == request.auth.uid);
+    }
+
+    // ---- rooms ----------------------------------------------------------
+    // Room documents are written by the native engine with the room key.
+    match /rooms/{roomCode} {
+      allow read, write: if signedIn();
+
+      match /live/{uid} {
+        allow read, write: if signedIn();
+      }
+      match /usage/{uid} {
+        allow read, write: if signedIn();
+      }
+      match /controls/{uid} {
+        allow read, write: if signedIn();
+      }
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

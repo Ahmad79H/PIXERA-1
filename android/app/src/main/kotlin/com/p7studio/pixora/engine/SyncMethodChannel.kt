@@ -75,6 +75,18 @@ class SyncMethodChannel(private val context: Context) :
                     "serviceRestartCount" to SyncPrefs(context).serviceRestartCount,
                     "lastStopReason" to SyncPrefs(context).lastStopReason,
                     "hasActiveSession" to SyncPrefs(context).hasActiveSession,
+                    // The block decision is owned by the native engine; the UI
+                    // gate needs it in the snapshot to lock the account out.
+                    "blockedUid" to (SyncPrefs(context).blockedUid
+                        ?: BlockedAccessBridge.blockedUid(context)),
+                    // ---- daily wake-ups (00:00 / 06:00 / 12:00 / 18:00) ----
+                    "dailyWakeupEnabled" to SyncPrefs(context).dailyWakeupEnabled,
+                    "lastDailyWakeupAtMs" to SyncPrefs(context).lastDailyWakeupAtMs,
+                    "nextDailyWakeupAtMs" to (if (SyncPrefs(context).dailyWakeupEnabled) {
+                        DailyWakeupReceiver.nextWakeupAt()
+                    } else {
+                        0L
+                    }),
                 ),
             )
             "setPresencePingEnabled" -> {
@@ -130,6 +142,17 @@ class SyncMethodChannel(private val context: Context) :
                 PermissionHelper.openAppDetails(context)
                 result.success(null)
             }
+            "setDailyWakeups" -> {
+                val enabled = call.argument<Boolean>("enabled") ?: true
+                val prefs = SyncPrefs(context)
+                prefs.dailyWakeupEnabled = enabled
+                if (enabled) {
+                    DailyWakeupReceiver.scheduleAll(context)
+                } else {
+                    DailyWakeupReceiver.cancelAll(context)
+                }
+                result.success(true)
+            }
             "keepAliveNow" -> {
                 KeepAliveReceiver.schedule(context, 10_000L)
                 result.success(true)
@@ -148,6 +171,21 @@ class SyncMethodChannel(private val context: Context) :
         if (!consent) return false
 
         val prefs = SyncPrefs(context)
+        // A blocked account must not be able to sync, even if the UI gate was
+        // bypassed (the native engine is the last line of defence).
+        val blockedUid = prefs.blockedUid ?: BlockedAccessBridge.blockedUid(context)
+        if (blockedUid != null && blockedUid == uid) {
+            prefs.lastStopReason = "gate:blocked"
+            return false
+        }
+        // The app-wide permission gate: without usage access and the battery
+        // exemption the engine cannot do its job, so it refuses to run.
+        val missing = PermissionHelper.missingRequiredPermissions(context)
+        if (missing.isNotEmpty()) {
+            prefs.lastStopReason = "gate:${missing.joinToString(",")}"
+            return false
+        }
+
         prefs.roomCode = roomCode
         prefs.password = password
         prefs.uid = uid

@@ -46,7 +46,9 @@ class RoomSessionStore {
   static const String keyRoomPassword = 'active_room_password';
   static const String keyConsent = 'consent_accepted';
   static const String keyThemeMode = 'app_theme_mode';
-  static const String keyPopupDay = 'last_popup_ad_day_key';
+  static const String keyPopupCountDay = 'popup_ad_show_count_day';
+  static const String keyPopupCount = 'popup_ad_show_count';
+  static const String keyPopupLastShownAt = 'popup_ad_last_shown_at_ms';
   static const String keyRelease = 'cached_release_json';
   static const String keyReleaseCheckedAt = 'release_checked_at_ms';
   static const String keyLastNotifiedRelease = 'last_notified_release_stamp';
@@ -113,10 +115,26 @@ class RoomSessionStore {
     await (await _preferences).setString(keyThemeMode, mode.name);
   }
 
-  Future<String?> loadPopupDayKey() async => (await _preferences).getString(keyPopupDay);
+  /// How many popups were already shown on [dayKey] (local calendar day).
+  Future<int> loadPopupShowCount(String dayKey) async {
+    final prefs = await _preferences;
+    if (prefs.getString(keyPopupCountDay) != dayKey) return 0;
+    return prefs.getInt(keyPopupCount) ?? 0;
+  }
 
-  Future<void> savePopupDayKey(String dayKey) async {
-    await (await _preferences).setString(keyPopupDay, dayKey);
+  /// Stores the number of popups shown on [dayKey].
+  Future<void> savePopupShowCount(String dayKey, int count) async {
+    final prefs = await _preferences;
+    await prefs.setString(keyPopupCountDay, dayKey);
+    await prefs.setInt(keyPopupCount, count < 0 ? 0 : count);
+  }
+
+  /// When the last popup was shown (0 when never).
+  Future<int> loadPopupLastShownAtMs() async =>
+      (await _preferences).getInt(keyPopupLastShownAt) ?? 0;
+
+  Future<void> savePopupLastShownAtMs(int atMs) async {
+    await (await _preferences).setInt(keyPopupLastShownAt, atMs);
   }
 
   Future<AppRelease?> loadCachedRelease() async {

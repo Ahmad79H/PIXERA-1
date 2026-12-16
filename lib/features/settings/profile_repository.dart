@@ -136,6 +136,21 @@ class UserProfileRepository {
     }, SetOptions(merge: true));
   }
 
+  /// Publisher-only: the block state of an arbitrary user.
+  ///
+  /// Returns null when the deployed Firestore rules do not let publishers read
+  /// other users' documents; the panel then shows "unknown" instead of lying.
+  Future<bool?> fetchBlockedState(String uid) async {
+    try {
+      final doc = await _refs.user(uid).get(const GetOptions(source: Source.server));
+      if (!doc.exists) return false;
+      final data = doc.data() ?? const <String, dynamic>{};
+      return data['blocked'] == true;
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Publisher-only: list the username registry for the developer panel.
   Stream<List<UsernameEntry>> watchUsernames({int limit = 100}) {
     return _refs.usernames.limit(limit).snapshots().map((snapshot) {
@@ -149,5 +164,91 @@ class UserProfileRepository {
         );
       }).toList(growable: false);
     });
+  }
+
+  /// Publisher-only: one page of the username registry.
+  ///
+  /// Ordered by document id (the handle itself) so the pages never overlap
+  /// and every claimed username is reachable, no matter how many exist.
+  Future<List<UsernameEntry>> fetchUsernames({
+    int limit = 200,
+    String? startAfterUsername,
+  }) async {
+    Query<Map<String, dynamic>> query = _refs.usernames
+        .orderBy(FieldPath.documentId)
+        .limit(limit.clamp(1, 500));
+    final cursor = (startAfterUsername ?? '').trim();
+    if (cursor.isNotEmpty) {
+      query = query.startAfter(<Object>[FieldPath.documentId, cursor]);
+    }
+    final snapshot = await query.get();
+    return snapshot.docs.map((doc) {
+      final data = doc.data();
+      return UsernameEntry(
+        username: (data['username'] as String?) ?? doc.id,
+        uid: (data['uid'] as String?) ?? '',
+        displayName: (data['displayName'] as String?) ?? '',
+        claimedAtMs: (data['createdAt'] as Timestamp?)?.millisecondsSinceEpoch ?? 0,
+      );
+    }).toList(growable: false);
+  }
+
+  /// Publisher-only: rename a user's handle (and optionally their display name).
+  ///
+  /// Atomic, exactly like [claimUsername]: the new handle is checked for
+  /// collisions, the old handle document is deleted so the name becomes free
+  /// again, and the user document is updated in the same transaction.
+  Future<void> setUsername({
+    required String uid,
+    required String newUsername,
+    String? displayName,
+  }) async {
+    final normalized = UsernameValidator.normalize(newUsername);
+    final validation = UsernameValidator.validate(normalized);
+    if (validation != null) throw ProfileException(validation);
+    if (uid.trim().isEmpty) throw ProfileException('Missing user id.');
+
+    final safeDisplay = (displayName ?? '').trim();
+    try {
+      await _refs.db.runTransaction<void>((transaction) async {
+        final userRef = _refs.user(uid);
+        final handleRef = _refs.username(normalized);
+        final userSnap = await transaction.get(userRef);
+        final handleSnap = await transaction.get(handleRef);
+
+        if (handleSnap.exists && (handleSnap.data()?['uid'] as String?) != uid) {
+          throw ProfileException('@$normalized is already taken.');
+        }
+
+        final previous = UsernameValidator.normalize(
+          (userSnap.data()?['username'] as String?) ?? '',
+        );
+        if (previous.isNotEmpty && previous != normalized) {
+          transaction.delete(_refs.username(previous));
+        }
+
+        final userUpdate = <String, Object?>{
+          'uid': uid,
+          'username': normalized,
+          'updatedAt': FieldValue.serverTimestamp(),
+        };
+        // Only touch the display name when one was actually provided.
+        if (displayName != null) userUpdate['displayName'] = safeDisplay;
+        transaction.set(userRef, userUpdate, SetOptions(merge: true));
+
+        transaction.set(handleRef, <String, Object?>{
+          'uid': uid,
+          'username': normalized,
+          'createdAt': handleSnap.data()?['createdAt'] ?? FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true));
+      });
+    } on ProfileException {
+      rethrow;
+    } catch (error) {
+      if (error is FirebaseException && error.code == 'aborted') {
+        throw ProfileException('That username was just claimed. Try another one.');
+      }
+      throw ProfileException('Could not rename the user. Please try again.');
+    }
   }
 }

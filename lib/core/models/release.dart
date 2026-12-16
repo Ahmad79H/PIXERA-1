@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 /// app_config/release — read-only in the app, edited by the publisher.
 class AppRelease {
   const AppRelease({
@@ -72,6 +74,8 @@ class PopupAd {
     this.ctaLabel = '',
     this.ctaUrl = '',
     this.updatedAtMs = 0,
+    this.maxPerDay = 2,
+    this.minIntervalMinutes = 0,
   });
 
   final bool isActive;
@@ -82,9 +86,22 @@ class PopupAd {
   final String ctaUrl;
   final int updatedAtMs;
 
+  /// How many times the ad may be shown per local calendar day.
+  final int maxPerDay;
+
+  /// Minimum gap between two popups, in minutes. 0 = no gap.
+  final int minIntervalMinutes;
+
   static const PopupAd empty = PopupAd();
 
+  /// The daily cap used when the publisher did not set one.
+  static const int defaultMaxPerDay = 2;
+
   factory PopupAd.fromMap(Map<String, dynamic> data) {
+    final rawUpdatedAt = data['updatedAt'];
+    final updatedAtMs = rawUpdatedAt is Timestamp
+        ? rawUpdatedAt.millisecondsSinceEpoch
+        : (rawUpdatedAt as num?)?.toInt() ?? 0;
     return PopupAd(
       isActive: (data['isActive'] as bool?) ?? false,
       adId: (data['adId'] as String?) ?? '',
@@ -92,7 +109,9 @@ class PopupAd {
       message: ((data['message'] as String?) ?? '').trim(),
       ctaLabel: ((data['ctaLabel'] as String?) ?? '').trim(),
       ctaUrl: ((data['ctaUrl'] as String?) ?? '').trim(),
-      updatedAtMs: (data['updatedAt'] as int?) ?? 0,
+      updatedAtMs: updatedAtMs,
+      maxPerDay: (data['maxPerDay'] as num?)?.toInt() ?? defaultMaxPerDay,
+      minIntervalMinutes: (data['minIntervalMinutes'] as num?)?.toInt() ?? 0,
     );
   }
 }

@@ -8,8 +8,10 @@ import 'core/theme/colors.dart';
 import 'core/theme/theme.dart';
 import 'core/version/app_version.dart';
 import 'features/auth/auth_gate.dart';
+import 'features/gates/app_permissions.dart';
 import 'features/gates/blocked_gate.dart';
 import 'features/gates/mandatory_update_gate.dart';
+import 'features/gates/permissions_gate.dart';
 import 'features/gates/popup_ad_dialog.dart';
 import 'features/library/library_screen.dart';
 import 'features/settings/profile_screen.dart';
@@ -27,7 +29,7 @@ class PixoraApp extends ConsumerStatefulWidget {
 }
 
 class _PixoraAppState extends ConsumerState<PixoraApp> with WidgetsBindingObserver {
-  bool _popupChecked = false;
+  bool _popupInFlight = false;
 
   @override
   void initState() {
@@ -41,35 +43,59 @@ class _PixoraAppState extends ConsumerState<PixoraApp> with WidgetsBindingObserv
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    // The popup ad may be shown up to N times per day, so every foreground
+    // moment is a chance to show it again.
+    if (state == AppLifecycleState.resumed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _maybeShowPopup());
+    }
+  }
+
+  @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
   Future<void> _maybeShowPopup() async {
-    if (_popupChecked || !mounted) return;
-    _popupChecked = true;
+    if (_popupInFlight || !mounted) return;
+    _popupInFlight = true;
     // Runs from a post-frame callback: any throw here is an unhandled async
     // error and would surface as a blank screen, so everything is guarded.
     try {
+      final auth = ref.read(authControllerProvider);
+      // Never interrupt a blocked account or a permission gate.
+      final blocked = ref.read(effectiveBlockedUidProvider);
+      if (blocked != null && blocked == auth.uid) return;
+      if (auth.isSignedIn &&
+          !ref.read(isPublisherProvider) &&
+          !ref.read(appPermissionsProvider).allGranted) {
+        return;
+      }
       final store = ref.read(sessionStoreProvider);
       final ad = await ReleaseRepository().watchPopupAd().first.timeout(
             const Duration(seconds: 4),
             onTimeout: () => null,
           );
-      final lastDay = await store.loadPopupDayKey();
       final today = RoomSessionStore.localDayKey();
+      final shownToday = await store.loadPopupShowCount(today);
+      final lastShownAtMs = await store.loadPopupLastShownAtMs();
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       final shouldShow = UpdateChecker.shouldShowPopup(
         ad: ad is PopupAd ? ad : null,
-        lastShownDayKey: lastDay,
-        todayKey: today,
+        shownToday: shownToday,
+        lastShownAtMs: lastShownAtMs,
+        nowMs: nowMs,
       );
       if (!shouldShow || !mounted) return;
-      await store.savePopupDayKey(today);
+      await store.savePopupShowCount(today, shownToday + 1);
+      await store.savePopupLastShownAtMs(nowMs);
       if (!mounted) return;
       await showPopupAdDialog(context, ad is PopupAd ? ad : PopupAd.empty);
     } catch (error) {
       if (kDebugMode) debugPrint('Popup ad check skipped: $error');
+    } finally {
+      _popupInFlight = false;
     }
   }
 
@@ -127,9 +153,15 @@ class _AppGates extends ConsumerWidget {
     if (!isPublisher && auth.isSignedIn) {
       // valueOrNull matters: comparing the AsyncValue itself to a uid always
       // evaluated false, so the gate silently never triggered.
-      final blocked = ref.watch(blockedUidProvider).valueOrNull;
+      final blocked = ref.watch(effectiveBlockedUidProvider);
       if (blocked != null && blocked == auth.uid) {
         return BlockedGate(onSignOut: () => ref.read(authControllerProvider.notifier).signOut());
+      }
+      // App-wide permission gate: the owner asked for a hard rule — without
+      // every permission the app cannot be used at all, not only the room.
+      final permissions = ref.watch(appPermissionsProvider);
+      if (!permissions.loading && !permissions.allGranted) {
+        return const AppPermissionsGate();
       }
     }
     return child;
@@ -163,6 +195,8 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       ref.invalidate(blockedUidProvider);
+      // Permissions can change in the system settings while we were away.
+      ref.read(appPermissionsProvider.notifier).refresh();
     }
   }
 

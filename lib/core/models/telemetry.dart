@@ -187,6 +187,10 @@ class SyncStatus {
     this.serviceRestartCount = 0,
     this.lastStopReason = '',
     this.hasActiveSession = false,
+    this.blockedUid,
+    this.dailyWakeupEnabled = true,
+    this.lastDailyWakeupAtMs = 0,
+    this.nextDailyWakeupAtMs = 0,
   });
 
   /// Room the running native engine is bound to ('' when stopped/unknown).
@@ -236,6 +240,21 @@ class SyncStatus {
   /// True when a room session is persisted natively.
   final bool hasActiveSession;
 
+  /// The uid the publisher blocked, as decided by the native engine.
+  ///
+  /// A blocked account must not be able to use the app at all, so the gate
+  /// above the shell reads this value.
+  final String? blockedUid;
+
+  /// Daily wake-ups (00:00 / 06:00 / 12:00 / 18:00) are armed.
+  final bool dailyWakeupEnabled;
+
+  /// When the last daily wake-up fired.
+  final int lastDailyWakeupAtMs;
+
+  /// When the next daily wake-up will fire.
+  final int nextDailyWakeupAtMs;
+
   /// Age of the engine heartbeat (null when it never reported in).
   Duration? get heartbeatAge {
     if (serviceHeartbeatAtMs <= 0) return null;
@@ -275,6 +294,13 @@ class SyncStatus {
       return value is String ? value : '';
     }
 
+    String? asNullableString(String key) {
+      final value = raw[key];
+      if (value is! String) return null;
+      final trimmed = value.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
     return SyncStatus(
       roomCode: asString('roomCode'),
       isServiceRunning: asBool('isServiceRunning', false),
@@ -307,6 +333,10 @@ class SyncStatus {
       serviceRestartCount: asInt('serviceRestartCount', 0),
       lastStopReason: asString('lastStopReason'),
       hasActiveSession: asBool('hasActiveSession', false),
+      blockedUid: asNullableString('blockedUid'),
+      dailyWakeupEnabled: asBool('dailyWakeupEnabled', true),
+      lastDailyWakeupAtMs: asInt('lastDailyWakeupAtMs', 0),
+      nextDailyWakeupAtMs: asInt('nextDailyWakeupAtMs', 0),
     );
   }
 
