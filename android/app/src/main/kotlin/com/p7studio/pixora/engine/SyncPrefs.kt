@@ -59,6 +59,20 @@ class SyncPrefs(context: Context) {
         }
 
     /** Cached release gate, written by the service so boot recovery can gate offline. */
+    /** The newest wake-up request this device already answered. */
+    var lastWakeHandledAtMs: Long
+        get() = prefs.getLong(KEY_LAST_WAKE_HANDLED_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_WAKE_HANDLED_AT, value).apply()
+
+    /** Who asked for the last wake-up (shown in the notification). */
+    var lastWakeFromUid: String?
+        get() = prefs.getString(KEY_LAST_WAKE_FROM, null)
+        set(value) {
+            prefs.edit().apply {
+                if (value == null) remove(KEY_LAST_WAKE_FROM) else putString(KEY_LAST_WAKE_FROM, value)
+            }.apply()
+        }
+
     var releaseMinSupportedVersionCode: Int
         get() = prefs.getInt(KEY_MIN_SUPPORTED, 0)
         set(value) = prefs.edit().putInt(KEY_MIN_SUPPORTED, value).apply()
@@ -80,7 +94,7 @@ class SyncPrefs(context: Context) {
         set(value) = prefs.edit().putString(KEY_DOWNLOAD_URL, value).apply()
 
     /**
-     * Installed build number of this app (8 for `6.2.0+8`).
+     * Installed build number of this app (9 for `6.3.0+9`).
      *
      * It is published with every live slot so the partner can see that a
      * stale card comes from an outdated app, not from a broken room.
@@ -236,5 +250,7 @@ class SyncPrefs(context: Context) {
         private const val KEY_LAST_SCREEN_TIME = "last_screen_time_24h_ms"
         private const val KEY_DAILY_WAKEUP_ENABLED = "daily_wakeup_enabled"
         private const val KEY_LAST_DAILY_WAKEUP = "last_daily_wakeup_at_ms"
+        private const val KEY_LAST_WAKE_HANDLED_AT = "last_wake_handled_at_ms"
+        private const val KEY_LAST_WAKE_FROM = "last_wake_from_uid"
     }
 }

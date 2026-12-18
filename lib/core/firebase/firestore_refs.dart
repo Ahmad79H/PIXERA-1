@@ -48,6 +48,13 @@ class FirestoreRefs {
 
   DocumentReference<Map<String, dynamic>> username(String handle) => usernames.doc(handle);
 
+  // rooms/{roomCode}/wake/{uid} — wake-up requests between the two members
+  CollectionReference<Map<String, dynamic>> wakeRequests(String roomCode) =>
+      room(roomCode).collection('wake');
+
+  DocumentReference<Map<String, dynamic>> wakeRequest(String roomCode, String uid) =>
+      wakeRequests(roomCode).doc(uid);
+
   // app_config/{release|popup_ad}
   DocumentReference<Map<String, dynamic>> get releaseConfig =>
       _db.collection('app_config').doc('release');

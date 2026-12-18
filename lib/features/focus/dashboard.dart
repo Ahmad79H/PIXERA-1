@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/models/room.dart';
 import '../../core/models/telemetry.dart';
+import '../../core/models/wake.dart';
 import '../../core/theme/colors.dart';
 import '../../core/theme/components/material_kit.dart';
 import '../../core/version/app_version.dart';
@@ -26,6 +27,9 @@ class Dashboard extends ConsumerStatefulWidget {
 class _DashboardState extends ConsumerState<Dashboard> {
   int _recentTab = 0;
   bool _resuming = false;
+  bool _wakingPartner = false;
+  bool _wakingSelf = false;
+  bool _answering = false;
 
   @override
   void initState() {
@@ -60,6 +64,92 @@ class _DashboardState extends ConsumerState<Dashboard> {
       }
     } finally {
       if (mounted) setState(() => _resuming = false);
+    }
+  }
+
+  /// Asks the partner's phone to wake up.
+  ///
+  /// The request is written into the room, so it also survives a killed app
+  /// process on the other side: the keep-alive alarm there picks it up and
+  /// restarts the engine.
+  Future<void> _wakePartner({
+    required String roomCode,
+    required String partnerUid,
+    required List<String> members,
+  }) async {
+    if (_wakingPartner) return;
+    setState(() => _wakingPartner = true);
+    try {
+      await ref.read(focusRepositoryProvider).sendWakeRequest(
+            roomCode: roomCode,
+            targetUid: partnerUid,
+            memberUids: members,
+            message: 'Your partner is calling — wake up.',
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Wake-up sent. Their phone buzzes and starts publishing again — '
+            'even if the app was closed.',
+          ),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not send the wake-up: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _wakingPartner = false);
+    }
+  }
+
+  /// Wakes this phone's own engine up and publishes right away.
+  Future<void> _wakeSelf() async {
+    if (_wakingSelf) return;
+    setState(() => _wakingSelf = true);
+    try {
+      final sync = ref.read(syncServiceProvider);
+      await sync.publishNow();
+      await sync.keepAliveNow();
+      await ref.read(syncSupervisorProvider).reconcile(force: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('This phone is awake and publishing again.')),
+      );
+    } finally {
+      if (mounted) setState(() => _wakingSelf = false);
+    }
+  }
+
+  /// Answers the partner's call: publish now and confirm it.
+  Future<void> _answerWake({
+    required String roomCode,
+    required String partnerUid,
+  }) async {
+    if (_answering) return;
+    setState(() => _answering = true);
+    try {
+      final sync = ref.read(syncServiceProvider);
+      await sync.publishNow();
+      await sync.keepAliveNow();
+      await ref.read(focusRepositoryProvider).acknowledgeWake(
+            roomCode: roomCode,
+            partnerUid: partnerUid,
+            message: 'I am awake.',
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Answered — your card is live again.')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not answer: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _answering = false);
     }
   }
 
@@ -155,6 +245,22 @@ class _DashboardState extends ConsumerState<Dashboard> {
       }
       return true;
     }
+
+    // The wake-up state of the room: who called, and who answered.
+    final wakeRequests =
+        ref.watch(wakeRequestsProvider(code)).valueOrNull ?? const <WakeRequest>[];
+    final myUid = auth.uid;
+    WakeRequest? incomingWake;
+    WakeRequest? outgoingWake;
+    for (final request in wakeRequests) {
+      if (myUid == null) break;
+      if (request.fromUid == myUid) {
+        outgoingWake = request;
+      } else if (request.targets(myUid)) {
+        incomingWake = request;
+      }
+    }
+    final partnerAwake = outgoingWake != null && outgoingWake.acknowledged;
 
     final release = ref.watch(releaseProvider).valueOrNull;
     final minSupportedVersionCode = release?.minSupportedVersionCode ?? 0;
@@ -290,6 +396,71 @@ class _DashboardState extends ConsumerState<Dashboard> {
             ],
           ),
         ),
+        if (incomingWake != null) ...<Widget>[
+          const SizedBox(height: 12),
+          GlassCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Icon(Icons.notifications_active_rounded,
+                        size: 18, color: palette.accent),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        'Your partner is calling',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                          color: palette.ink,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  incomingWake.message.isEmpty
+                      ? 'They asked you to wake this phone up.'
+                      : incomingWake.message,
+                  style: TextStyle(
+                      fontSize: 12.5, height: 1.5, color: palette.inkSoft),
+                ),
+                const SizedBox(height: 10),
+                PrimaryButton(
+                  label: _answering ? 'Answering…' : "I'm awake — answer",
+                  icon: Icons.alarm_on_rounded,
+                  busy: _answering,
+                  onPressed: _answering
+                      ? null
+                      : () => _answerWake(
+                            roomCode: code,
+                            partnerUid: partnerUid,
+                          ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (partnerAwake) ...<Widget>[
+          const SizedBox(height: 12),
+          GlassCard(
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.check_circle_rounded, size: 18, color: palette.positive),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    'Your partner is awake again.',
+                    style: TextStyle(
+                        fontSize: 12.5, height: 1.5, color: palette.ink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (!status.isServiceRunning) ...<Widget>[
           const SizedBox(height: 12),
           GlassCard(
@@ -378,6 +549,13 @@ class _DashboardState extends ConsumerState<Dashboard> {
             engineMeta: engineMetaFor(partnerLive),
             staleNotice:
                 partnerHealth.isStale ? partnerHealth.message : null,
+            wakeLabel: 'Wake partner',
+            wakeBusy: _wakingPartner,
+            onWake: () => _wakePartner(
+              roomCode: code,
+              partnerUid: partnerUid,
+              members: members,
+            ),
           ),
         const SizedBox(height: 12),
         if (auth.uid != null)
@@ -388,6 +566,9 @@ class _DashboardState extends ConsumerState<Dashboard> {
             syncEnabled: controlFor(auth.uid!),
             onToggleSync: (value) => toggle(auth.uid!, value),
             engineMeta: engineMetaFor(selfLive),
+            wakeLabel: 'Wake this phone',
+            wakeBusy: _wakingSelf,
+            onWake: _wakeSelf,
           ),
         if (hasPartner) ...<Widget>[
           const SizedBox(height: 16),

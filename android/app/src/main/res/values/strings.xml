@@ -5,4 +5,8 @@
     <string name="sync_notification_channel_desc">Background Focus Room sync status</string>
     <string name="sync_notification_title">Pixora · Focus Room sync active</string>
     <string name="sync_notification_text">Encrypted 6s live sync while unlocked · battery-safe sleep when locked</string>
+    <string name="wake_notification_channel_name">Partner wake-ups</string>
+    <string name="wake_notification_channel_desc">Your partner is asking this phone to wake up</string>
+    <string name="wake_notification_title">Your partner is calling</string>
+    <string name="wake_notification_text">Open Pixora to wake this phone up and share your screen time again.</string>
 </resources>

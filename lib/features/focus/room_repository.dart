@@ -7,6 +7,7 @@ import '../../core/crypto/folio_crypto.dart';
 import '../../core/firebase/firebase_bootstrap.dart';
 import '../../core/firebase/firestore_refs.dart';
 import '../../core/models/room.dart';
+import '../../core/models/wake.dart';
 
 /// A user-facing, already-humanized error so the UI can show it verbatim.
 class RoomException implements Exception {
@@ -221,6 +222,55 @@ class FocusRoomRepository {
       'updatedBy': uid,
       'updatedAt': FieldValue.serverTimestamp(),
     });
+  }
+
+  /// Asks the other member to wake up.
+  ///
+  /// The request is a document in the room, so it survives the death of the
+  /// receiver's app process: the keep-alive alarm on that phone picks it up
+  /// and restarts the engine.
+  Future<void> sendWakeRequest({
+    required String roomCode,
+    required String targetUid,
+    required List<String> memberUids,
+    String message = '',
+  }) async {
+    final uid = _requireUid;
+    await _refs.wakeRequest(roomCode, uid).set(<String, Object?>{
+      'uid': uid,
+      'targetUid': targetUid,
+      'memberUids': memberUids.toSet().toList(growable: false),
+      'message': message,
+      'requestedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  /// Confirms that this phone woke up, so the requester sees it.
+  Future<void> acknowledgeWake({
+    required String roomCode,
+    required String partnerUid,
+    String message = '',
+  }) async {
+    final uid = _requireUid;
+    await _refs.wakeRequest(roomCode, uid).set(
+      <String, Object?>{
+        'uid': uid,
+        'targetUid': partnerUid,
+        'acknowledged': true,
+        'acknowledgedAt': FieldValue.serverTimestamp(),
+        'message': message,
+      },
+      SetOptions(merge: true),
+    );
+  }
+
+  /// The wake-up requests of this room, newest last.
+  Stream<List<WakeRequest>> watchWakeRequests(String roomCode) {
+    return _refs
+        .wakeRequests(roomCode)
+        .snapshots()
+        .map((snapshot) =>
+            snapshot.docs.map(WakeRequest.fromDoc).toList(growable: false));
   }
 
   /// Leaves the room: own slots → control → room document.

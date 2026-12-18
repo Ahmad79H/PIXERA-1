@@ -31,6 +31,22 @@ data class ReleaseInfo(
 )
 
 /**
+ * A wake-up request from one member to the other.
+ *
+ * The requester writes one document per room; the receiver answers it by
+ * publishing immediately and by raising a notification, so a partner whose
+ * phone was asleep (or whose process was killed) comes back to life instead of
+ * showing a stale card for hours.
+ */
+data class WakeRequest(
+    val fromUid: String,
+    val targetUid: String,
+    val atMs: Long,
+    val message: String,
+    val acknowledged: Boolean = false,
+)
+
+/**
  * Native Firestore access for the sync engine. Uses the (default) database —
  * never a named database id — and the exact collection/field contract.
  */
@@ -106,6 +122,64 @@ class FirestoreRoomClient(private val db: FirebaseFirestore = FirebaseFirestore.
                 trySend(map)
             }
         awaitClose { registration.remove() }
+    }
+
+    /**
+     * Watches the wake-up requests of a room.
+     *
+     * The listener is attached by the foreground service, so a request is
+     * answered within a second while the engine runs. When the process was
+     * killed, the request is still in Firestore and the keep-alive alarm picks
+     * it up (see KeepAliveReceiver).
+     */
+    fun observeWakeRequests(roomCode: String): Flow<List<WakeRequest>> = callbackFlow {
+        val registration = roomRef(roomCode).collection(COLLECTION_WAKE)
+            .addSnapshotListener { snapshot, _ ->
+                if (snapshot == null) {
+                    trySend(emptyList())
+                    return@addSnapshotListener
+                }
+                trySend(snapshot.documents.mapNotNull { doc -> parseWake(doc) })
+            }
+        awaitClose { registration.remove() }
+    }
+
+    /** One-shot read of the pending wake-up requests. */
+    suspend fun fetchWakeRequests(roomCode: String): List<WakeRequest> {
+        return try {
+            val snapshot = roomRef(roomCode).collection(COLLECTION_WAKE).get().await()
+            snapshot.documents.mapNotNull { doc -> parseWake(doc) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Asks the other member to wake up. */
+    suspend fun sendWakeRequest(
+        roomCode: String,
+        fromUid: String,
+        targetUid: String,
+        memberUids: List<String>,
+        message: String,
+    ): Result<Unit> {
+        return try {
+            roomRef(roomCode).collection(COLLECTION_WAKE).document(fromUid).set(
+                mapOf(
+                    "uid" to fromUid,
+                    "targetUid" to targetUid,
+                    "memberUids" to memberUids.distinct().take(MAX_ROOM_MEMBERS),
+                    "message" to message.take(120),
+                    "requestedAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     suspend fun fetchRelease(): ReleaseInfo? {
@@ -268,6 +342,18 @@ class FirestoreRoomClient(private val db: FirebaseFirestore = FirebaseFirestore.
         }
     }
 
+    private fun parseWake(snapshot: DocumentSnapshot): WakeRequest? {
+        val fromUid = snapshot.getString("uid") ?: snapshot.id
+        if (fromUid.isBlank()) return null
+        return WakeRequest(
+            fromUid = fromUid,
+            targetUid = snapshot.getString("targetUid").orEmpty(),
+            atMs = (snapshot.getTimestamp("requestedAt") ?: Timestamp.now()).toDate().time,
+            message = snapshot.getString("message").orEmpty(),
+            acknowledged = snapshot.getBoolean("acknowledged") ?: false,
+        )
+    }
+
     private fun parseRoom(snapshot: DocumentSnapshot): RoomDoc {
         val members = (snapshot.get("memberUids") as? List<*>)?.mapNotNull { it as? String }.orEmpty()
         return RoomDoc(
@@ -297,6 +383,7 @@ class FirestoreRoomClient(private val db: FirebaseFirestore = FirebaseFirestore.
         const val COLLECTION_LIVE = "live"
         const val COLLECTION_USAGE = "usage"
         const val COLLECTION_CONTROLS = "controls"
+        const val COLLECTION_WAKE = "wake"
         const val COLLECTION_USERS = "users"
         const val COLLECTION_CONFIG = "app_config"
         const val DOC_RELEASE = "release"

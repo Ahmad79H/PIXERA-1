@@ -27,6 +27,9 @@ class AppPermissionItem {
   final String title;
   final String body;
   final bool granted;
+
+  /// Button label in the banner, e.g. "Usage access".
+  String get shortLabel => title;
 }
 
 /// The permission state of the whole app.

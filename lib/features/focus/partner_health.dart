@@ -125,8 +125,8 @@ PartnerHealth assessPartner({
     reason: PartnerStaleReason.engineSilent,
     isStale: true,
     message: buildCode > 0
-        ? 'Partner\'s engine stopped publishing. Ask them to reopen Pixora '
-            'and turn off battery optimisation.'
+        ? 'Partner\'s engine stopped publishing. Press "Wake partner" to ring '
+            'their phone — it works even if their app was closed.'
         : 'Partner\'s app is too old to report its engine state. Ask them to '
             'install the latest build.',
     buildCode: buildCode,

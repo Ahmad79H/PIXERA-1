@@ -18,8 +18,8 @@ class DeveloperPanelScreen extends ConsumerStatefulWidget {
 }
 
 class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
-  final _versionCode = TextEditingController(text: '8');
-  final _versionName = TextEditingController(text: '6.2.0');
+  final _versionCode = TextEditingController(text: '9');
+  final _versionName = TextEditingController(text: '6.3.0');
   final _notes = TextEditingController(
     text:
         'Publisher panel for three developers: blocked users are locked out of '
@@ -30,9 +30,9 @@ class _DeveloperPanelScreenState extends ConsumerState<DeveloperPanelScreen> {
   final _url = TextEditingController(
     text:
         'https://github.com/Ahmad79H/PIXERA-1/releases/download/'
-        'v0.1.2-developer-panel/pixora-app-release.apk',
+        'v0.1.3-wake-up/pixora-app-release.apk',
   );
-  final _minSupported = TextEditingController(text: '8');
+  final _minSupported = TextEditingController(text: '9');
   final _forceMessage = TextEditingController(
     text: 'Update required: install the newest Pixora build to continue.',
   );

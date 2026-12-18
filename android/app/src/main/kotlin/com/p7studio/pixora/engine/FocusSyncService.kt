@@ -79,6 +79,7 @@ class FocusSyncService : Service() {
     private var controlObserverJob: Job? = null
     private var releaseObserverJob: Job? = null
     private var blockObserverJob: Job? = null
+    private var wakeObserverJob: Job? = null
     private var watchdogJob: Job? = null
     private var connectivityJob: Job? = null
     private var authObserverJob: Job? = null
@@ -179,6 +180,12 @@ class FocusSyncService : Service() {
                     return START_STICKY
                 }
             }
+            ACTION_PUBLISH_NOW -> {
+                if (initialized) {
+                    scope.launch { publishNow() }
+                    return START_STICKY
+                }
+            }
             ACTION_SYNC_TOGGLE -> {
                 val enabled = intent.getBooleanExtra(EXTRA_SYNC_ENABLED, true)
                 if (initialized) {
@@ -271,6 +278,7 @@ class FocusSyncService : Service() {
         prefs.uid?.let { uid ->
             observeRoom(activeRoomCode ?: return@let, uid)
             observeSelfControl(activeRoomCode ?: return@let, uid)
+            observeWakeGate(activeRoomCode ?: return@let, uid)
             observeReleaseGate()
             observeBlockGate(uid)
         }
@@ -626,6 +634,14 @@ class FocusSyncService : Service() {
             }
             if (prepared != null) executePreparedPush(prepared)
         }
+    }
+
+    /** Pushes the current state to Firestore without waiting for the cadence. */
+    private suspend fun publishNow() {
+        val prepared = stateMutex.withLock {
+            sampleAndPrepare(forcePush = true, trustUnlocked = false)
+        }
+        if (prepared != null) executePreparedPush(prepared)
     }
 
     private suspend fun sampleAndPrepare(forcePush: Boolean, trustUnlocked: Boolean = false): PreparedPush? {
@@ -1005,6 +1021,54 @@ class FocusSyncService : Service() {
         }
     }
 
+    /**
+     * Watches the wake-up requests of the room.
+     *
+     * When the partner asks for a wake-up the engine answers immediately:
+     * it publishes the current state (so the requester's card turns green
+     * again instead of staying stale) and raises a notification.
+     */
+    private fun observeWakeGate(roomCode: String, uid: String) {
+        wakeObserverJob?.cancel()
+        wakeObserverJob = scope.launch {
+            runCatching {
+                client.observeWakeRequests(roomCode).collect { requests ->
+                    for (request in requests) {
+                        val decision = WakePolicy.decide(
+                            fromUid = request.fromUid,
+                            targetUid = request.targetUid,
+                            requestAtMs = request.atMs,
+                            myUid = uid,
+                            lastHandledAtMs = prefs.lastWakeHandledAtMs,
+                            acknowledged = request.acknowledged,
+                        )
+                        if (!decision.shouldWake) continue
+                        handleWakeRequest(request)
+                    }
+                }
+            }.onFailure { if (it !is CancellationException) Log.w(TAG, "Wake observer error", it) }
+        }
+    }
+
+    /** Answers one wake-up request: publish now and tell the user. */
+    private suspend fun handleWakeRequest(request: WakeRequest) {
+        prefs.lastWakeHandledAtMs = request.atMs
+        prefs.lastWakeFromUid = request.fromUid
+        postWakeNotification(request.message)
+        val prepared = stateMutex.withLock {
+            sampleAndPrepare(forcePush = true, trustUnlocked = false)
+        }
+        if (prepared != null) executePreparedPush(prepared)
+    }
+
+    /**
+     * The wake-up notification. It is deliberately a separate, loud channel:
+     * the whole point of the button is to get the partner's attention now.
+     */
+    private fun postWakeNotification(message: String) {
+        WakeNotifier.post(this, message)
+    }
+
     private fun observeReleaseGate() {
         releaseObserverJob?.cancel()
         releaseObserverJob = scope.launch {
@@ -1189,6 +1253,7 @@ class FocusSyncService : Service() {
         controlObserverJob?.cancel(); controlObserverJob = null
         releaseObserverJob?.cancel(); releaseObserverJob = null
         blockObserverJob?.cancel(); blockObserverJob = null
+        wakeObserverJob?.cancel(); wakeObserverJob = null
         authGraceJob?.cancel(); authGraceJob = null
         releaseHoldWakeLock()
         SyncWatchdogReceiver.cancel(applicationContext)
@@ -1316,6 +1381,7 @@ class FocusSyncService : Service() {
         const val ACTION_RECOVER_SYNC = "com.p7studio.pixora.ACTION_RECOVER_SYNC"
         const val ACTION_CHECK_UNLOCK = "com.p7studio.pixora.ACTION_CHECK_UNLOCK"
         const val ACTION_SYNC_TOGGLE = "com.p7studio.pixora.ACTION_SYNC_TOGGLE"
+        const val ACTION_PUBLISH_NOW = "com.p7studio.pixora.ACTION_PUBLISH_NOW"
         const val EXTRA_SYNC_ENABLED = "extra_sync_enabled"
 
         /** Idempotent start; never throws into the caller. */
@@ -1324,6 +1390,9 @@ class FocusSyncService : Service() {
         fun recover(context: Context): Boolean = dispatch(context, ACTION_RECOVER_SYNC)
 
         fun recheckUnlock(context: Context): Boolean = dispatch(context, ACTION_CHECK_UNLOCK)
+
+        /** Publishes the current state right now (the "I'm awake" button). */
+        fun publishNow(context: Context): Boolean = dispatch(context, ACTION_PUBLISH_NOW)
 
         fun toggle(context: Context, enabled: Boolean): Boolean {
             val intent = Intent(context, FocusSyncService::class.java).apply {

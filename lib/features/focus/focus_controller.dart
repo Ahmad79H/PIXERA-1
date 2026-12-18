@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/crypto/folio_crypto.dart';
 import '../../core/models/room.dart';
 import '../../core/models/telemetry.dart';
+import '../../core/models/wake.dart';
 import '../../core/session/room_session_store.dart';
 import '../../providers.dart';
 import 'room_repository.dart';
@@ -31,6 +32,12 @@ final roomProvider = StreamProvider.autoDispose.family<FocusRoom?, String>((ref,
 final controlsProvider =
     StreamProvider.autoDispose.family<List<SyncControl>, String>((ref, code) {
   return ref.watch(focusRepositoryProvider).watchControls(code);
+});
+
+/// The wake-up requests of a room (one document per member).
+final wakeRequestsProvider =
+    StreamProvider.autoDispose.family<List<WakeRequest>, String>((ref, code) {
+  return ref.watch(focusRepositoryProvider).watchWakeRequests(code);
 });
 
 /// Decrypts both live and usage slots for the room.

@@ -64,14 +64,9 @@ class _PixoraAppState extends ConsumerState<PixoraApp> with WidgetsBindingObserv
     // error and would surface as a blank screen, so everything is guarded.
     try {
       final auth = ref.read(authControllerProvider);
-      // Never interrupt a blocked account or a permission gate.
+      // Never interrupt a blocked account.
       final blocked = ref.read(effectiveBlockedUidProvider);
       if (blocked != null && blocked == auth.uid) return;
-      if (auth.isSignedIn &&
-          !ref.read(isPublisherProvider) &&
-          !ref.read(appPermissionsProvider).allGranted) {
-        return;
-      }
       final store = ref.read(sessionStoreProvider);
       final ad = await ReleaseRepository().watchPopupAd().first.timeout(
             const Duration(seconds: 4),
@@ -157,12 +152,9 @@ class _AppGates extends ConsumerWidget {
       if (blocked != null && blocked == auth.uid) {
         return BlockedGate(onSignOut: () => ref.read(authControllerProvider.notifier).signOut());
       }
-      // App-wide permission gate: the owner asked for a hard rule — without
-      // every permission the app cannot be used at all, not only the room.
-      final permissions = ref.watch(appPermissionsProvider);
-      if (!permissions.loading && !permissions.allGranted) {
-        return const AppPermissionsGate();
-      }
+      // Permissions are NOT a gate any more. A missing usage-access grant
+      // must never lock the user out of the app: that dead end is what left a
+      // partner's phone silent for hours. The shell shows a banner instead.
     }
     return child;
   }
@@ -219,7 +211,16 @@ class _AppShellState extends ConsumerState<AppShell> with WidgetsBindingObserver
         extendBody: true,
         body: SafeArea(
           bottom: false,
-          child: IndexedStack(index: _index, children: pages),
+          child: Column(
+            children: <Widget>[
+              // The permission banner never blocks the app: it says what is
+              // missing and offers the fix, then gets out of the way.
+              const PermissionBanner(),
+              Expanded(
+                child: IndexedStack(index: _index, children: pages),
+              ),
+            ],
+          ),
         ),
         bottomNavigationBar: _BottomBar(
           index: _index,

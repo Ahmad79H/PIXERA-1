@@ -153,6 +153,11 @@ class SyncMethodChannel(private val context: Context) :
                 }
                 result.success(true)
             }
+            "publishNow" -> {
+                val started = FocusSyncService.publishNow(context)
+                if (!started) FocusSyncService.start(context)
+                result.success(true)
+            }
             "keepAliveNow" -> {
                 KeepAliveReceiver.schedule(context, 10_000L)
                 result.success(true)
@@ -178,13 +183,10 @@ class SyncMethodChannel(private val context: Context) :
             prefs.lastStopReason = "gate:blocked"
             return false
         }
-        // The app-wide permission gate: without usage access and the battery
-        // exemption the engine cannot do its job, so it refuses to run.
-        val missing = PermissionHelper.missingRequiredPermissions(context)
-        if (missing.isNotEmpty()) {
-            prefs.lastStopReason = "gate:${missing.joinToString(",")}"
-            return false
-        }
+        // Permissions are NOT a start gate. A missing usage-access grant only
+        // means the engine publishes less; refusing to start turned a soft
+        // problem into a dead engine and a permanently stale partner card.
+        // The UI keeps telling the user what is missing.
 
         prefs.roomCode = roomCode
         prefs.password = password

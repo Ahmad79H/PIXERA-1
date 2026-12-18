@@ -18,6 +18,9 @@ class MemberCard extends StatelessWidget {
     this.onToggleSync,
     this.engineMeta,
     this.staleNotice,
+    this.wakeLabel,
+    this.onWake,
+    this.wakeBusy = false,
   });
 
   final String title;
@@ -32,6 +35,15 @@ class MemberCard extends StatelessWidget {
 
   /// Why the card is stale. Shown only while the data is stale.
   final String? staleNotice;
+
+  /// Label of the wake-up button, e.g. "Wake partner".
+  final String? wakeLabel;
+
+  /// Called when the wake-up button is pressed.
+  final VoidCallback? onWake;
+
+  /// True while the wake-up request is in flight.
+  final bool wakeBusy;
 
   static const Duration staleAfter = Duration(seconds: 60);
 
@@ -168,6 +180,25 @@ class MemberCard extends StatelessWidget {
                 ),
                 Switch(value: syncEnabled, onChanged: onToggleSync),
               ],
+            ),
+          ],
+          if (wakeLabel != null && onWake != null) ...<Widget>[
+            const SizedBox(height: 8),
+            OutlinedButton.icon(
+              onPressed: wakeBusy ? null : onWake,
+              icon: wakeBusy
+                  ? const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.alarm_on_rounded, size: 17),
+              label: Text(wakeLabel!),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: palette.accent,
+                side: BorderSide(color: palette.accent.withValues(alpha: 0.5)),
+                minimumSize: const Size(0, 38),
+              ),
             ),
           ],
         ],

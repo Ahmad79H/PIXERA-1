@@ -11,13 +11,13 @@ verified is labelled as such.
 | Check | Command | Result |
 |---|---|---|
 | Static analysis | `flutter analyze` | 0 errors, 1 info (`unused_element_parameter` on `_AgeLabel.staleAfter`) |
-| Dart tests | `flutter test` | **81 / 81 passing** |
-| Kotlin unit tests | `./gradlew :app:testDebugUnitTest` | **32 / 32 passing** |
+| Dart tests | `flutter test` | **86 / 86 passing** |
+| Kotlin unit tests | `./gradlew :app:testDebugUnitTest` | **38 / 38 passing** |
 | Release APK | `flutter build apk --release` | Built; see "Release signing" for the certificate |
 | Device run | — | **Unverified.** No Android device or emulator in the build sandbox; the engine's runtime behaviour is reasoned about from code, not observed |
 
 Toolchain actually used: Flutter 3.35.7 / Dart 3.9.2, Gradle 8.12, AGP 8.9.1, Kotlin 2.1.0,
-JDK 17, minSdk 24, targetSdk 35, version `6.2.0+8`.
+JDK 17, minSdk 24, targetSdk 35, version `6.3.0+9`.
 
 ### Notes on running the Kotlin tests in a constrained sandbox
 
@@ -64,7 +64,8 @@ Until that happens the Developer Panel's writes (`app_config`, `usernames`, `use
 with `permission-denied`, and the panel says so in plain words instead of failing silently. The
 rules grant the three publisher accounts above full write access, let every signed-in user read
 and write their own user document, and keep the room/usage payloads readable by the two members
-of a room only.
+of a room only. The `rooms/{roomCode}/wake/{uid}` collection is new in build 9 — it carries the
+wake-up requests between the two members.
 
 ## Crypto — wire compatible, vectors verified
 
@@ -240,6 +241,30 @@ Two details worth knowing:
   tested (6 cases): the next occurrence of each hour, the earliest of the four, and the roll-over
   to the next day when the current time is exactly on the hour.
 
+### Build 9 — wake the other phone up, and never brick the app again
+
+Build 8 answered "the developer panel must be perfect". Build 9 answers the
+complaint that actually mattered: **the partner's phone went quiet and the card
+sat there saying "Stale · 6h ago" with a dead end of advice.**
+
+| # | What was wrong | What build 9 does |
+| --- | --- | --- |
+| 1 | Nothing could wake the other phone up | A **"Wake partner"** button on the partner card writes a wake-up request into the room (`rooms/{code}/wake/{uid}`). The other phone's engine answers it: it publishes immediately and raises a loud notification ("Your partner is calling"). Works even when that phone's app was killed — the request survives in Firestore and the keep-alive alarm picks it up within a minute |
+| 2 | Nothing could wake *this* phone up | A **"Wake this phone"** button on your own card restarts the engine and publishes right now (`publishNow`), instead of waiting for the next cadence tick |
+| 3 | A missing permission silently killed the engine | The native `start()` no longer refuses to run without usage access. A missing grant only means the engine publishes less — it never means "the app dies" |
+| 4 | The permission gate locked the user out of the app | The full-screen permission gate is gone. Missing permissions are now a **banner** at the top of the shell: it says what is missing, offers the one-tap fix and gets out of the way. The app always opens |
+| 5 | The stale message was a dead end | The partner card now says: *Press "Wake partner" to ring their phone — it works even if their app was closed* |
+
+The incoming call shows as a card at the top of the Focus Room with the message
+the partner sent and an **"I'm awake — answer"** button; answering publishes
+immediately and confirms back, so the requester's card turns green again.
+
+The wake-up rules are pure logic (`WakePolicy`, 6 unit-tested cases) and are
+used by both sides of the story: the foreground service (which answers while it
+runs) and the keep-alive alarm (which answers after the app process was
+killed). An answered request is a confirmation, not a call, so it never rings
+twice.
+
 ### Hard limits (no app can beat these)
 
 - **Force stop / "Clear app data"** from Android settings kills the service *and* cancels its
@@ -271,11 +296,16 @@ Two details worth knowing:
   `firestore.rules`, but rules live in the project, not in Git. Until they are published the
   Developer Panel's writes fail with `permission-denied` (the panel says so explicitly) and the
   blocked-user, rename and popup features cannot be driven from the panel.
-- **The permission gate is strict by design.** Build 8 refuses to show the app to a signed-in user
-  until usage access, the battery-optimisation exemption, notifications, exact alarms, continuous
-  mode and consent are all granted. A user who declines one of them cannot use Pixora at all —
-  that is the requested behaviour, but it does mean a fresh install looks "broken" until every
-  switch is flipped. The publisher accounts bypass the gate.
+- **Missing permissions no longer block the app, but they do hurt the room.** Build 9 turned the
+  full-screen permission gate into a banner: the app always opens. Without usage access the engine
+  cannot see which app is in the foreground (the card shows "Reading" but no app name), and
+  without the battery exemption Android freezes the engine after a few hours — which is exactly
+  what made a partner card go stale. The banner lists what is missing and links to the fix.
+- **The wake-up button cannot reach a phone that has no network, and it cannot start an app that
+  Android has background-start-restricted.** The request is written to Firestore, so it is
+  delivered as soon as the phone is online; the keep-alive alarm then restarts the engine and
+  raises the notification. The engine restart itself still depends on the OEM letting a
+  background foreground service start — that is the platform limit, not a bug.
 - **Google Sign-In will fail on the generated-key APK.** Firebase's registered Android OAuth
   client was minted for the owner's original keystore SHA-1, and the APK here is signed with a new
   key, so the play-services auth flow raises `ApiException: 10` / `DEVELOPER_ERROR`. It works

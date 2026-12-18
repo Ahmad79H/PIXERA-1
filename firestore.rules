@@ -76,6 +76,14 @@ service cloud.firestore {
       match /controls/{uid} {
         allow read, write: if signedIn();
       }
+
+      // Wake-up requests: one document per member. The requester writes it,
+      // the other side answers it (publish + notification). It survives the
+      // death of the receiver's app process, which is the whole point.
+      match /wake/{uid} {
+        allow read: if signedIn();
+        allow write: if signedIn();
+      }
     }
 
     // Everything else is closed.

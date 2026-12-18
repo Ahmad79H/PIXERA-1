@@ -216,6 +216,19 @@ class SyncService {
     }
   }
 
+  /// Publishes the current state right now, without waiting for the cadence.
+  ///
+  /// This is the "I'm awake" button: the engine starts publishing again the
+  /// moment it is pressed, so the partner's card turns live immediately.
+  Future<bool> publishNow() async {
+    if (!isPlatformSupported) return false;
+    try {
+      return await _method.invokeMethod<bool>('publishNow') ?? false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   /// Re-arms the out-of-process keep-alive alarm immediately.
   Future<bool> keepAliveNow() async {
     if (!isPlatformSupported) return false;

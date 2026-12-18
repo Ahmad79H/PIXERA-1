@@ -6,23 +6,27 @@ import '../../core/theme/components/material_kit.dart';
 import '../../providers.dart';
 import 'app_permissions.dart';
 
-/// The app-wide permission gate.
+/// The permission banner.
 ///
-/// The owner asked for a hard rule: no permission, no app. This screen sits
-/// above the whole shell (all three tabs), so a missing permission blocks
-/// every part of the app — not only the Focus Room.
+/// This used to be a full-screen gate above the whole shell: without every
+/// permission the app showed nothing but a checklist. That was a mistake — a
+/// user whose usage-access grant was missing could not open the app to fix it,
+/// so the Focus Room went silent and the partner card stayed stale for hours.
 ///
-/// Publisher accounts are exempt (see `_AppGates` in `app.dart`) so the
-/// backend can always be reached.
-class AppPermissionsGate extends ConsumerStatefulWidget {
-  const AppPermissionsGate({super.key});
+/// The permissions are now a **banner**: the app always works, the banner
+/// says what is missing and offers the one tap that fixes it. The banner is
+/// dismissible for the current session and comes back on the next launch.
+class PermissionBanner extends ConsumerStatefulWidget {
+  const PermissionBanner({super.key});
 
   @override
-  ConsumerState<AppPermissionsGate> createState() => _AppPermissionsGateState();
+  ConsumerState<PermissionBanner> createState() => _PermissionBannerState();
 }
 
-class _AppPermissionsGateState extends ConsumerState<AppPermissionsGate>
+class _PermissionBannerState extends ConsumerState<PermissionBanner>
     with WidgetsBindingObserver {
+  bool _dismissed = false;
+
   @override
   void initState() {
     super.initState();
@@ -37,7 +41,6 @@ class _AppPermissionsGateState extends ConsumerState<AppPermissionsGate>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // Coming back from the system settings must re-check everything.
     if (state == AppLifecycleState.resumed) {
       ref.read(appPermissionsProvider.notifier).refresh();
     }
@@ -68,83 +71,61 @@ class _AppPermissionsGateState extends ConsumerState<AppPermissionsGate>
   Widget build(BuildContext context) {
     final palette = context.palette;
     final state = ref.watch(appPermissionsProvider);
-    final items = state.items;
+    if (state.loading || state.allGranted || _dismissed) {
+      return const SizedBox.shrink();
+    }
+    final missing = state.items
+        .where((AppPermissionItem item) => !item.granted)
+        .toList(growable: false);
 
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(
-        backgroundColor: Colors.transparent,
-        title: Text(
-          'Permissions required',
-          style: TextStyle(fontWeight: FontWeight.w800, color: palette.ink),
-        ),
-      ),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(18, 8, 18, 32),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+      child: GlassCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(
-              'Pixora cannot run without these',
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.w800,
-                color: palette.ink,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Grant all of them and the app unlocks. Nothing is sent anywhere '
-              'until you start a Focus Room.',
-              style: TextStyle(fontSize: 13, height: 1.55, color: palette.inkSoft),
-            ),
-            const SizedBox(height: 16),
-            if (state.loading)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 40),
-                child: Center(
-                  child: CircularProgressIndicator(color: palette.accent),
-                ),
-              )
-            else
-              for (final item in items) ...<Widget>[
-                _GateRow(
-                  item: item,
-                  onAct: () => _act(item),
-                ),
-                const SizedBox(height: 10),
-              ],
-            const SizedBox(height: 6),
-            GlassCard(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Icon(Icons.info_outline_rounded, size: 18, color: palette.inkSoft),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Samsung One UI: Battery → Background usage limits → Never '
-                      'sleeping apps → add Pixora. Xiaomi / Oppo / Vivo: enable '
-                      'autostart. Huawei: App launch → enable all three toggles.',
-                      style: TextStyle(fontSize: 12, height: 1.5, color: palette.inkSoft),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(Icons.warning_amber_rounded,
+                    size: 18, color: palette.warning),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Text(
+                    '${state.missingCount} permission(s) missing — the app still '
+                    'works, but the Focus Room cannot stay alive without them.',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.45,
+                      fontWeight: FontWeight.w700,
+                      color: palette.ink,
                     ),
                   ),
-                ],
-              ),
+                ),
+                GestureDetector(
+                  onTap: () => setState(() => _dismissed = true),
+                  child: Icon(Icons.close_rounded,
+                      size: 18, color: palette.inkSoft),
+                ),
+              ],
             ),
-            const SizedBox(height: 14),
-            PrimaryButton(
-              label: state.hasMissing
-                  ? '${state.missingCount} permission(s) missing'
-                  : 'All permissions granted',
-              icon: Icons.check_circle_outline_rounded,
-              onPressed: () =>
-                  ref.read(appPermissionsProvider.notifier).refresh(),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: () =>
-                  ref.read(authControllerProvider.notifier).signOut(),
-              child: const Text('Sign out'),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final item in missing)
+                  OutlinedButton(
+                    onPressed: () => _act(item),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: palette.accent,
+                      side:
+                          BorderSide(color: palette.accent.withValues(alpha: 0.5)),
+                      minimumSize: const Size(0, 34),
+                    ),
+                    child: Text(item.shortLabel),
+                  ),
+              ],
             ),
           ],
         ),
@@ -153,14 +134,87 @@ class _AppPermissionsGateState extends ConsumerState<AppPermissionsGate>
   }
 }
 
-class _GateRow extends StatelessWidget {
-  const _GateRow({required this.item, required this.onAct});
+/// The full checklist, shown as a sheet from the banner.
+Future<void> showPermissionSheet(BuildContext context) {
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: context.palette.background,
+    isScrollControlled: true,
+    builder: (sheetContext) => const _PermissionSheet(),
+  );
+}
 
-  final AppPermissionItem item;
-  final VoidCallback onAct;
+class _PermissionSheet extends ConsumerWidget {
+  const _PermissionSheet();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.palette;
+    final state = ref.watch(appPermissionsProvider);
+
+    return SafeArea(
+      child: ListView(
+        shrinkWrap: true,
+        padding: const EdgeInsets.fromLTRB(18, 16, 18, 28),
+        children: <Widget>[
+          Text(
+            'Permissions',
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: palette.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Pixora keeps working without them. They only decide how well the '
+            'Focus Room survives a locked screen and a closed app.',
+            style: TextStyle(fontSize: 13, height: 1.5, color: palette.inkSoft),
+          ),
+          const SizedBox(height: 14),
+          if (state.loading)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 30),
+              child: Center(
+                child: CircularProgressIndicator(color: palette.accent),
+              ),
+            )
+          else
+            for (final item in state.items) ...<Widget>[
+              _PermissionRow(item: item),
+              const SizedBox(height: 10),
+            ],
+          const SizedBox(height: 6),
+          GlassCard(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Icon(Icons.info_outline_rounded, size: 18, color: palette.inkSoft),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Samsung One UI: Battery → Background usage limits → Never '
+                    'sleeping apps → add Pixora. Xiaomi / Oppo / Vivo: enable '
+                    'autostart. Huawei: App launch → enable all three toggles.',
+                    style: TextStyle(fontSize: 12, height: 1.5, color: palette.inkSoft),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionRow extends ConsumerWidget {
+  const _PermissionRow({required this.item});
+
+  final AppPermissionItem item;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.palette;
     return GlassCard(
       child: Column(
@@ -187,7 +241,30 @@ class _GateRow extends StatelessWidget {
                 ),
               ),
               if (!item.granted)
-                TextButton(onPressed: onAct, child: const Text('Grant')),
+                TextButton(
+                  onPressed: () async {
+                    final sync = ref.read(syncServiceProvider);
+                    final store = ref.read(sessionStoreProvider);
+                    switch (item.id) {
+                      case PermissionIds.usageAccess:
+                        await sync.openUsageAccessSettings();
+                      case PermissionIds.batteryOptimization:
+                        final granted =
+                            await sync.requestBatteryOptimizationExemption();
+                        if (!granted) await sync.openBatteryOptimizationSettings();
+                      case PermissionIds.notifications:
+                        await sync.requestNotificationPermission();
+                      case PermissionIds.exactAlarms:
+                        await sync.openExactAlarmSettings();
+                      case PermissionIds.continuousMode:
+                        await sync.setLiveMode(true);
+                      case PermissionIds.consent:
+                        await store.setConsentAccepted(true);
+                    }
+                    await ref.read(appPermissionsProvider.notifier).refresh();
+                  },
+                  child: const Text('Grant'),
+                ),
             ],
           ),
           const SizedBox(height: 6),
